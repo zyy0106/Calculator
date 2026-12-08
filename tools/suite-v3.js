@@ -72,7 +72,7 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
           var1: [...document.querySelectorAll('#var-btns-row > button')].map(b => b.innerText).join(',') }; }, tab);
       await T('K', tab + ' 7 rows text', () => chk(k.rows.join('|') === Object.values(EXP).join('|'), k.rows));
       await T('K', tab + ' cols 6,6,5,5,5,5,5', () => chk(k.cols.join() === '6,6,5,5,5,5,5', k.cols));
-      await T('K', tab + ' row3[0] is frac, long-press ids', () => chk(k.frac === "append('frac(')" && k.ids[0] === ',key-sqrt,key-sq,key-ln,,' && k.ids[1] === 'key-sin,key-cos,key-tan,,', k));
+      await T('K', tab + ' row3[0] is frac, long-press ids', () => chk(k.frac === "append('frac(')" && k.ids[0] === ',key-sqrt,key-sq,key-ln,,' && k.ids[1] === 'key-sin,key-cos,key-tan,,key-e', k));
       await T('K', tab + ' row1 a b c y z 物理常数', () => chk(k.var1 === 'a,b,c,y,z,物理常数', k.var1));
     }
     await T('K', 'old elements gone', async () => { const g = await p.evaluate(() => ({
@@ -91,9 +91,9 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       ['x² -> xʸ 2^5=32', 'key-sq', 1, ['2'], ['5'], null, 32, 2],
       ['ln -> lg lg(100)=2', 'key-ln', 0, [], ['1', '0', '0'], 'log10(100)', 2, 2],
       ['ln -> log_x(y) log(8,2)=3', 'key-ln', 1, [], ['8', 'R', '2'], 'log((8),(2))', 3, 2],
-      ['sin -> asin(1)', 'key-sin', 0, [], ['1'], 'asin(1)', Math.asin(1), 1],
-      ['cos -> acos(0.5)', 'key-cos', 0, [], ['0', '.', '5'], 'acos(0.5)', Math.acos(0.5), 1],
-      ['tan -> atan(1)', 'key-tan', 0, [], ['1'], 'atan(1)', Math.atan(1), 1],
+      ['sin -> asin(1)', 'key-sin', 0, [], ['1'], 'asin(1)', Math.asin(1), 3],
+      ['cos -> acos(0.5)', 'key-cos', 0, [], ['0', '.', '5'], 'acos(0.5)', Math.acos(0.5), 3],
+      ['tan -> atan(1)', 'key-tan', 0, [], ['1'], 'atan(1)', Math.atan(1), 3],
     ];
     for (const [name, id, pick, pre, post, ser, val, n] of LP) await T('L', 'long ' + name, async () => {
       await prep(p, pre); const r = await longPress(p, id, pick); await feed(p, post); const s = await st(p);
@@ -101,10 +101,12 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
     await T('L', 'long √ hover ∛ then ⁿ√, release on ⁿ√', async () => {
       await prep(p, []); const r = await longPress(p, 'key-sqrt', 1, 0); await feed(p, ['8', 'R', '3']); const s = await st(p);
       return chk(r.gone && s.ser === 'nthRoot((8),(3))' && near(num(s.res), 2), s); });
-    const SH = [['√ sqrt(16)=4', 'key-sqrt', [], ['1', '6'], 4], ['x² 3²=9', 'key-sq', ['3'], [], 9], ['ln log(e)=1', 'key-ln', [], ['e'], 1],
+    const SH = [['√ sqrt(16)=4', 'key-sqrt', [], ['1', '6'], 4], ['x² 3²=9', 'key-sq', ['3'], [], 9], ['ln log(e)=1', 'key-ln', [], ['E'], 1],
       ['sin(0)=0', 'key-sin', [], ['0'], 0], ['cos(0)=1', 'key-cos', [], ['0'], 1], ['tan(0)=0', 'key-tan', [], ['0'], 0]];
     for (const [name, id, pre, post, val] of SH) await T('L', 'short ' + name, async () => {
-      await prep(p, pre); await tap(p, id); const noB = (await bubble(p)) === null; await feed(p, post); const s = await st(p);
+      await prep(p, pre); await tap(p, id); const noB = (await bubble(p)) === null;
+      if (post[0] === 'E') await tap(p, 'key-e');
+      await feed(p, post[0] === 'E' ? post.slice(1) : post); const s = await st(p);
       return chk(noB && near(num(s.res), val), s); });
     await T('L', 'long √, release on blank -> no input', async () => {
       await prep(p, ['5']); const r = await longPress(p, 'key-sqrt', 'blank'); const s = await st(p); return chk(r.gone && s.ser === '5', s); });

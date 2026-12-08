@@ -28,12 +28,12 @@
   var XCLOSE_TEX = ')';   // stray right bracket (no matching open): rendered bare
   function anchorTex(path) { return '\\htmlId{ec-' + path + '}{\\htmlClass{ec-anchor}{\\vphantom{|}}}'; }
 
-  var NODE_SLOTS = { frac: 2, sqrt: 1, int: 3, deriv: 2, pow: 1, sci: 1, logb: 2, cbrt: 1, nroot: 2 };   // logb: s0 argument, s1 base; nroot: s0 radicand, s1 index
+  var NODE_SLOTS = { frac: 2, sqrt: 1, int: 3, deriv: 2, pow: 1, sci: 1, logb: 2, cbrt: 1, nroot: 2, exp: 1 };   // logb: s0 argument, s1 base; nroot: s0 radicand, s1 index
   // node types whose rendering needs \left( \right) when used as a power base
-  var PW_TYPES = { frac: true, pow: true, sci: true, int: true, deriv: true, logb: true };
-  var FN_INPUT = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'asin', 'acos(': 'acos', 'atan(': 'atan', 'log10(': 'log10', 'lg(': 'log10', 'log(': 'log', 'f(': 'f', 'g(': 'g' };
-  var FN_TEX = { '': '', sin: '\\sin', cos: '\\cos', tan: '\\tan', asin: '\\sin^{-1}', acos: '\\cos^{-1}', atan: '\\tan^{-1}', log10: '\\lg', log: '\\ln', f: 'f', g: 'g' };
-  var NODE_INPUT = { 'sqrt(': 'sqrt', 'frac(': 'frac', 'int(': 'int', 'deriv(': 'deriv', 'log_(': 'logb', 'cbrt(': 'cbrt', 'nroot(': 'nroot' };
+  var PW_TYPES = { frac: true, pow: true, sci: true, int: true, deriv: true, logb: true, exp: true };
+  var FN_INPUT = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'asin', 'acos(': 'acos', 'atan(': 'atan', 'sinh(': 'sinh', 'cosh(': 'cosh', 'tanh(': 'tanh', 'asinh(': 'asinh', 'acosh(': 'acosh', 'atanh(': 'atanh', 'log10(': 'log10', 'lg(': 'log10', 'log(': 'log', 'f(': 'f', 'g(': 'g' };
+  var FN_TEX = { '': '', sin: '\\sin', cos: '\\cos', tan: '\\tan', asin: '\\sin^{-1}', acos: '\\cos^{-1}', atan: '\\tan^{-1}', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', asinh: '\\sinh^{-1}', acosh: '\\cosh^{-1}', atanh: '\\tanh^{-1}', log10: '\\lg', log: '\\ln', f: 'f', g: 'g' };
+  var NODE_INPUT = { 'sqrt(': 'sqrt', 'frac(': 'frac', 'int(': 'int', 'deriv(': 'deriv', 'log_(': 'logb', 'cbrt(': 'cbrt', 'nroot(': 'nroot', 'exp(': 'exp' };
   var OP_TEX = { '+': '+', '-': '-', '*': '\\times ', '/': '\\div ' };
   var VARS = { a: 1, b: 1, c: 1, x: 1, y: 1, z: 1, t: 1 };
 
@@ -238,6 +238,7 @@
     if (n.t === 'frac') return '((' + serSlot(n.s[0]) + ')/(' + serSlot(n.s[1]) + '))';
     if (n.t === 'sqrt') return 'sqrt((' + serSlot(n.s[0]) + '))';
     if (n.t === 'cbrt') return 'cbrt((' + serSlot(n.s[0]) + '))';
+    if (n.t === 'exp') return 'exp((' + serSlot(n.s[0]) + '))';
     if (n.t === 'nroot') return 'nthRoot((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '))';
     if (n.t === 'int') return 'int((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '),(' + serSlot(n.s[2]) + '))';
     if (n.t === 'logb') return 'log((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '))';
@@ -298,6 +299,7 @@
     if (n.t === 'frac') return '\\frac{' + sl(0) + '}{' + sl(1) + '}';
     if (n.t === 'sqrt') return '\\sqrt{' + sl(0) + '}';
     if (n.t === 'cbrt') return '\\sqrt[3]{' + sl(0) + '}';
+    if (n.t === 'exp') return 'e^{' + sl(0) + '}';
     if (n.t === 'nroot') return '\\sqrt[' + sl(1) + ']{' + sl(0) + '}';
     if (n.t === 'int') {
       return '\\int_{' + sl(1) + '}^{' + sl(2) + '} ' +

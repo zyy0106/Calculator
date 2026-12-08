@@ -705,7 +705,7 @@
         <button class="key-long" id="key-cos">cos</button>
         <button class="key-long" id="key-tan">tan</button>
         <button onclick="append('pi')"><span class="mv">π</span></button>
-        <button onclick="append('e')">e</button>
+        <button class="key-long" id="key-e">e</button>
             </div>
             <div class="kb-row-5">
         <button onclick="append('7')">7</button>
@@ -940,12 +940,12 @@
   var XCLOSE_TEX = ')';   // stray right bracket (no matching open): rendered bare
   function anchorTex(path) { return '\\htmlId{ec-' + path + '}{\\htmlClass{ec-anchor}{\\vphantom{|}}}'; }
 
-  var NODE_SLOTS = { frac: 2, sqrt: 1, int: 3, deriv: 2, pow: 1, sci: 1, logb: 2, cbrt: 1, nroot: 2 };   // logb: s0 argument, s1 base; nroot: s0 radicand, s1 index
+  var NODE_SLOTS = { frac: 2, sqrt: 1, int: 3, deriv: 2, pow: 1, sci: 1, logb: 2, cbrt: 1, nroot: 2, exp: 1 };   // logb: s0 argument, s1 base; nroot: s0 radicand, s1 index
   // node types whose rendering needs \left( \right) when used as a power base
-  var PW_TYPES = { frac: true, pow: true, sci: true, int: true, deriv: true, logb: true };
-  var FN_INPUT = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'asin', 'acos(': 'acos', 'atan(': 'atan', 'log10(': 'log10', 'lg(': 'log10', 'log(': 'log', 'f(': 'f', 'g(': 'g' };
-  var FN_TEX = { '': '', sin: '\\sin', cos: '\\cos', tan: '\\tan', asin: '\\sin^{-1}', acos: '\\cos^{-1}', atan: '\\tan^{-1}', log10: '\\lg', log: '\\ln', f: 'f', g: 'g' };
-  var NODE_INPUT = { 'sqrt(': 'sqrt', 'frac(': 'frac', 'int(': 'int', 'deriv(': 'deriv', 'log_(': 'logb', 'cbrt(': 'cbrt', 'nroot(': 'nroot' };
+  var PW_TYPES = { frac: true, pow: true, sci: true, int: true, deriv: true, logb: true, exp: true };
+  var FN_INPUT = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'asin', 'acos(': 'acos', 'atan(': 'atan', 'sinh(': 'sinh', 'cosh(': 'cosh', 'tanh(': 'tanh', 'asinh(': 'asinh', 'acosh(': 'acosh', 'atanh(': 'atanh', 'log10(': 'log10', 'lg(': 'log10', 'log(': 'log', 'f(': 'f', 'g(': 'g' };
+  var FN_TEX = { '': '', sin: '\\sin', cos: '\\cos', tan: '\\tan', asin: '\\sin^{-1}', acos: '\\cos^{-1}', atan: '\\tan^{-1}', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', asinh: '\\sinh^{-1}', acosh: '\\cosh^{-1}', atanh: '\\tanh^{-1}', log10: '\\lg', log: '\\ln', f: 'f', g: 'g' };
+  var NODE_INPUT = { 'sqrt(': 'sqrt', 'frac(': 'frac', 'int(': 'int', 'deriv(': 'deriv', 'log_(': 'logb', 'cbrt(': 'cbrt', 'nroot(': 'nroot', 'exp(': 'exp' };
   var OP_TEX = { '+': '+', '-': '-', '*': '\\times ', '/': '\\div ' };
   var VARS = { a: 1, b: 1, c: 1, x: 1, y: 1, z: 1, t: 1 };
 
@@ -1150,6 +1150,7 @@
     if (n.t === 'frac') return '((' + serSlot(n.s[0]) + ')/(' + serSlot(n.s[1]) + '))';
     if (n.t === 'sqrt') return 'sqrt((' + serSlot(n.s[0]) + '))';
     if (n.t === 'cbrt') return 'cbrt((' + serSlot(n.s[0]) + '))';
+    if (n.t === 'exp') return 'exp((' + serSlot(n.s[0]) + '))';
     if (n.t === 'nroot') return 'nthRoot((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '))';
     if (n.t === 'int') return 'int((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '),(' + serSlot(n.s[2]) + '))';
     if (n.t === 'logb') return 'log((' + serSlot(n.s[0]) + '),(' + serSlot(n.s[1]) + '))';
@@ -1210,6 +1211,7 @@
     if (n.t === 'frac') return '\\frac{' + sl(0) + '}{' + sl(1) + '}';
     if (n.t === 'sqrt') return '\\sqrt{' + sl(0) + '}';
     if (n.t === 'cbrt') return '\\sqrt[3]{' + sl(0) + '}';
+    if (n.t === 'exp') return 'e^{' + sl(0) + '}';
     if (n.t === 'nroot') return '\\sqrt[' + sl(1) + ']{' + sl(0) + '}';
     if (n.t === 'int') {
       return '\\int_{' + sl(1) + '}^{' + sl(2) + '} ' +
@@ -3194,11 +3196,12 @@ function bindConstCell(b) {
           'key-sqrt': [{ label: '<sup>3</sup>\u221a', input: 'cbrt(' }, { label: '<sup class="mv">n</sup>\u221a', input: 'nroot(' }],
           'key-sq':   [{ label: 'x<sup>3</sup>', input: '^{3}' }, { label: 'x<sup>y</sup>', input: '^{}' }],
           'key-ln':   [{ label: 'lg', input: 'lg(' }, { label: 'log<sub>x</sub>(y)', input: 'log_(' }],
-          'key-sin':  [{ label: 'sin<sup>\u22121</sup>', input: 'asin(' }],
-          'key-cos':  [{ label: 'cos<sup>\u22121</sup>', input: 'acos(' }],
-          'key-tan':  [{ label: 'tan<sup>\u22121</sup>', input: 'atan(' }],
+          'key-sin':  [{ label: 'sin<sup>\u22121</sup>', input: 'asin(' }, { label: 'sinh', input: 'sinh(' }, { label: 'sinh<sup>\u22121</sup>', input: 'asinh(' }],
+          'key-cos':  [{ label: 'cos<sup>\u22121</sup>', input: 'acos(' }, { label: 'cosh', input: 'cosh(' }, { label: 'cosh<sup>\u22121</sup>', input: 'acosh(' }],
+          'key-tan':  [{ label: 'tan<sup>\u22121</sup>', input: 'atan(' }, { label: 'tanh', input: 'tanh(' }, { label: 'tanh<sup>\u22121</sup>', input: 'atanh(' }],
+          'key-e':    [{ label: 'e<sup class="mv">x</sup>', input: 'exp(' }],
         };
-        const LP_SHORT = { 'key-int': 'int(', 'key-sqrt': 'sqrt(', 'key-sq': '^{2}', 'key-ln': 'log(', 'key-sin': 'sin(', 'key-cos': 'cos(', 'key-tan': 'tan(' };
+        const LP_SHORT = { 'key-e': 'e', 'key-int': 'int(', 'key-sqrt': 'sqrt(', 'key-sq': '^{2}', 'key-ln': 'log(', 'key-sin': 'sin(', 'key-cos': 'cos(', 'key-tan': 'tan(' };
         // '^{3}' is not an EditorCore input (only '^{}' / '^{2}'): build pow node, type 3 in the exponent, step out
         function lpInsert(v) {
             if (v === '^{3}') { append('^{}'); append('3'); moveCursor(1); return; }
