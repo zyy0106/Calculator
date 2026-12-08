@@ -19,6 +19,9 @@
             --text-main: #1a1a1a;
             --color-fx: #0984e3;
             --color-gx: #e17055;
+            --nav-cols: 7;
+            --nav-gap: 5px;
+            --screen-inset: 14px;
             --cm: 'KaTeX_Main', 'KaTeX_Size1', 'Computer Modern Serif', 'CMU Serif', Georgia, serif; /* U1: same faces as KaTeX output (www/fonts) */
         }
 
@@ -48,7 +51,7 @@
         /* U1: short screens trade vertical padding (not width) so the keyboard can stay full width */
         @media (max-height: 760px) { .calculator { padding-top: 12px; padding-bottom: 12px; gap: 6px; } }
 
-        .top-nav { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; flex-shrink: 0; }
+        .top-nav { display: grid; grid-template-columns: repeat(var(--nav-cols), minmax(0, 1fr)); gap: var(--nav-gap); flex-shrink: 0; }
         .nav-btn {
             border: 1px solid #e0e6ed; background-color: #f8fafc;
             color: var(--text-main); border-radius: 10px; height: 34px;
@@ -60,11 +63,12 @@
 
         .screen {
             background-color: var(--screen-bg); border-radius: 16px;
-            border: 1px solid #dcdfe6; padding: 10px 14px;
+            border: 1px solid #dcdfe6; padding: 10px var(--screen-inset);
             display: flex; flex-direction: column; justify-content: center;
             flex: 1 1 auto; min-height: 90px; /* U1: all spare height goes to the formula screen; 90px = measured formula line (36) + result line (31) + padding/border (22) */
         }
-        .screen.screen-fixed { flex: 0 0 auto; min-height: 88px; } /* U1: plot / const panel keep the v2 height */
+        .screen.screen-fixed { flex: 0 0 auto; min-height: 88px; }
+        .screen.screen-plot { flex: 0 0 132px; min-height: 132px; } /* 1.5 × the previous 88px plot screen */
         /* D1: formula block + result line are centred together by .screen{justify-content:center}; the formula block is content-height
            (flex-basis auto) and only shrinks (then scrolls, centred by centerDisplayY) when taller than the free space */
         #single-line-display { flex: 0 1 auto; min-height: 0; }
@@ -72,10 +76,27 @@
         .screen.ec-tight #single-line-display > .katex-display, .screen.ec-tight #calc-res-val { margin: 0; } /* D1: group taller than the screen -> drop the 11px of spacing first */
         .screen.screen-fixed #calc-res-val { margin-bottom: 0; } /* D1: const panel keeps its exact v3 height (88px) */
         #single-line-display > .katex-display { margin: 2px 0; }
-        .plot-info-area { display: none; flex-direction: column; gap: 5px; overflow: hidden; }
+        .plot-info-area {
+            display: none; flex: 1 1 0; min-height: 0; align-items: center; gap: var(--nav-gap);
+        }
+        .plot-formulas {
+            display: grid; grid-template-rows: repeat(2, minmax(0, 1fr));
+            flex: 1 1 0; min-width: 0; height: 100%; gap: 5px;
+        }
         .latex-line {
-            width: 100%; overflow-x: auto; white-space: nowrap;
-            font-size: 17px; padding-bottom: 2px; border-bottom: 1px solid #f3f3f3;
+            overflow: auto; white-space: nowrap; font-size: 17px;
+            border-bottom: 1px solid #f3f3f3;
+        }
+        .plot-math {
+            display: flex; flex-direction: column; justify-content: center;
+            min-height: 100%; min-width: 100%; width: max-content;
+        }
+        .plot-math > .katex-display { margin: 2px 0; text-align: left; }
+        .latex-line.ec-tight .plot-math > .katex-display { margin: 0; }
+        #plot-coords {
+            /* The same column width as the top navigation, before the screen's own insets. */
+            width: calc((100% + 2 * var(--screen-inset) + 2px - (var(--nav-cols) - 1) * var(--nav-gap)) / var(--nav-cols));
+            flex: none; padding: 0; white-space: nowrap; font-size: min(13px, 3.4vw);
         }
 
         @keyframes blink { 50% { opacity: 0; } }
@@ -212,6 +233,8 @@
             background: white; padding: 3px 10px; border-radius: 8px; border: 1px solid #e0e6ed;
         }
         .boundary-item span { font-size: 11px; font-weight: 800; color: #555; width: 42px; font-family: var(--cm); }
+        #graph-area .boundary-item span { flex: none; width: auto; white-space: nowrap; margin-right: 6px; }
+        #graph-area .boundary-item input { min-width: 0; }
         .boundary-item input {
             width: 100%; border: none; outline: none; text-align: right;
             font-family: var(--cm); font-size: 14px; font-weight: 700;
@@ -508,7 +531,11 @@
     <div class="screen" id="main-screen">
         <div id="single-line-display" style="font-size:20px;width:100%;overflow-x:auto;"></div>
         <div class="plot-info-area" id="double-line-display">
-            <div class="latex-line" id="line-fx"></div><div class="latex-line" id="line-gx"></div>
+            <div class="plot-formulas">
+                <div class="latex-line" id="line-fx" tabindex="0" aria-label="f(x) 表达式"><div class="plot-math"></div></div>
+                <div class="latex-line" id="line-gx" tabindex="0" aria-label="g(x) 表达式"><div class="plot-math"></div></div>
+            </div>
+            <button id="plot-coords" type="button" class="nav-btn" aria-pressed="false" onclick="togglePlotCoordinates()"></button>
         </div>
         <div id="calc-res-val" style="text-align:right;font-weight:800;font-size:20px;font-family:var(--cm);">0</div>
     </div>
@@ -531,10 +558,10 @@
             <canvas id="plotCanvas"></canvas>
         </div>
         <div class="boundary-grid">
-            <div class="boundary-item"><span>X Min</span><input type="number" id="xMin" value="-10" step="1" onchange="syncFromInput()"></div>
-            <div class="boundary-item"><span>X Max</span><input type="number" id="xMax" value="10"  step="1" onchange="syncFromInput()"></div>
-            <div class="boundary-item"><span>Y Min</span><input type="number" id="yMin" value="-6"  step="1" onchange="syncFromInput()"></div>
-            <div class="boundary-item"><span>Y Max</span><input type="number" id="yMax" value="6"   step="1" onchange="syncFromInput()"></div>
+            <div class="boundary-item"><span>X Min</span><input type="number" id="xMin" value="-10" step="1" onchange="syncFromInput(this.id)"></div>
+            <div class="boundary-item"><span>X Max</span><input type="number" id="xMax" value="10"  step="1" onchange="syncFromInput(this.id)"></div>
+            <div class="boundary-item"><span>Y Min</span><input type="number" id="yMin" value="-6"  step="1" onchange="syncFromInput(this.id)"></div>
+            <div class="boundary-item"><span>Y Max</span><input type="number" id="yMax" value="6"   step="1" onchange="syncFromInput(this.id)"></div>
         </div>
         <button id="btn-trace" class="nav-btn" onclick="toggleTrace()" style="height: 36px; margin-top: 2px; flex-shrink:0;">开启追踪</button>
     </div>
@@ -1889,7 +1916,10 @@ let currentExpression = '';
 let cursorPos = 0;
 let lastAnswerVal = 0;
 let lastAnswerStr = '0';
-let config = { xMin:-10, xMax:10, yMin:-6, yMax:6 };
+const cartesianRange = { xMin:-10, xMax:10, yMin:-6, yMax:6 };
+const polarRange = { ...cartesianRange };
+let config = cartesianRange;
+let isPolarPlot = false;
 let isTraceMode = false;
 
 // 拟合数据系统
@@ -2140,8 +2170,7 @@ function scrollCursorIntoView(container) {
     container.scrollLeft = Math.min(max, Math.max(0, sl));
 }
 // D1: tall formula (block shrunk below its content) -> start vertically centred, but keep the cursor visible
-function centerDisplayY(el) {
-    var scr = el.parentNode;
+function centerDisplayY(el, scr = el.parentNode) {
     scr.classList.remove('ec-tight');
     if (el.scrollHeight - el.clientHeight > 1) scr.classList.add('ec-tight');
     if (window.__ec_autoscroll_enabled === false) return;
@@ -2211,18 +2240,57 @@ function bindDisplayTap(el) {
 bindDisplayTap(singleDisplay);
 window.addEventListener('resize', function () { requestAnimationFrame(function () { centerDisplayY(singleDisplay); }); });   // D1: screen height follows the viewport
 
+function fitPlotFormula(el) {
+    const mathBox = el.firstElementChild;
+    const glyphs = mathBox.querySelector('.katex');
+    if (!glyphs || !el.clientWidth || !el.clientHeight) return;
+    el.classList.remove('ec-tight');
+    // Keep the normal 17px size for short expressions. At 12px, prefer scrolling over unreadably small glyphs.
+    const fits = size => {
+        el.style.fontSize = size + 'px';
+        return mathBox.scrollWidth <= el.clientWidth + 1 && mathBox.offsetHeight <= el.clientHeight + 1;
+    };
+    if (!fits(17) && fits(12)) {
+        let low = 12, high = 17;
+        for (let i = 0; i < 5; i++) {
+            const middle = (low + high) / 2;
+            if (fits(middle)) low = middle; else high = middle;
+        }
+        el.style.fontSize = low + 'px';
+    }
+    centerDisplayY(el, el);
+    scrollCursorIntoView(el);
+}
 function updatePlotScreen() {
-    const renderNoPrefix = (id, label, key) => {
-        const el = document.getElementById(id);
+    for (const [key, label] of [['fx', 'f(x)'], ['gx', 'g(x)']]) {
+        const el = document.getElementById('line-' + key);
         try {
             const tex = EditorCore.isEmpty(key) ? '\\cdots' : EditorCore.renderTex(key, { cursor: false });
-            katex.render(label + ' = ' + tex, el, { throwOnError:true, trust:true });
+            katex.render(label + ' = ' + tex, el.firstElementChild, { displayMode:true, throwOnError:true, trust:true });
+            fitPlotFormula(el);
         } catch (e) {
-            el.innerHTML = '<span style="color:var(--btn-danger); font-size:14px; font-weight:bold; font-family: sans-serif;">' + label + ' 过于复杂</span>';
+            el.firstElementChild.textContent = label + ' 过于复杂';
         }
-    };
-    renderNoPrefix('line-fx', 'f(x)', 'fx');
-    renderNoPrefix('line-gx', 'g(x)', 'gx');
+    }
+    renderPlotCoordinates();
+}
+function renderPlotCoordinates() {
+    const btn = document.getElementById('plot-coords');
+    const label = isPolarPlot ? '(r,\\theta)' : '(x,y)';
+    const hint = isPolarPlot ? '极坐标：表达式中的 x 代表 θ（弧度，0 至 2π），函数值为 r。点击切换直角坐标。' : '直角坐标。点击切换极坐标。';
+    katex.render(label, btn, { throwOnError:true });
+    btn.title = hint;
+    btn.setAttribute('aria-label', hint);
+    btn.setAttribute('aria-pressed', String(isPolarPlot));
+    btn.classList.toggle('active', isPolarPlot);
+}
+function togglePlotCoordinates() {
+    isPolarPlot = !isPolarPlot;
+    config = isPolarPlot ? polarRange : cartesianRange;
+    if (isPolarPlot) matchPolarScale();
+    renderPlotCoordinates();
+    syncRangeInputsFromConfig();
+    drawGraph();
 }
 
 function append(v) { window.__ec_autoscroll_enabled = true; EditorCore.append(v); renderLatex(); }
@@ -2873,7 +2941,7 @@ function switchMode(m) {
     document.getElementById('fit-subnav').style.display     = isFit ? 'grid' : 'none';
     document.getElementById('matrix-subnav').style.display  = isMatrix ? 'grid' : 'none';
     document.getElementById('main-screen').style.display    = (isRoots || isFit || isMatrix) ? 'none'  : 'flex';
-    document.getElementById('main-screen').classList.toggle('screen-fixed', isPlot);   // U1: plot keeps the canvas big
+    document.getElementById('main-screen').classList.toggle('screen-plot', isPlot);
     document.getElementById('keyboard-area').style.display  = (isPlot || isRoots || isFit || isMatrix) ? 'none' : 'flex';
     document.getElementById('var-btns-row').style.display   = (isPlot || isRoots || isFit || isMatrix) ? 'none' : 'grid';
     document.getElementById('graph-area').style.display     = isPlot  ? 'flex'  : 'none';
@@ -2888,7 +2956,7 @@ function switchMode(m) {
 
     if (isPlot) {
         singleDisplay.style.display = 'none'; doubleDisplay.style.display = 'flex'; resVal.style.display = 'none';
-        updatePlotScreen(); setTimeout(() => { initCanvas(); drawGraph(); }, 50);
+        updatePlotScreen(); resizePlot(true);
     } else if (isFit) {
         if (state.fitTarget === 'graph') { updateFitCalculation(); setTimeout(() => { initFitCanvas(); drawFitGraph(); }, 50); }
         else if (state.fitTarget === 'stats') updateVariableStats();
@@ -3036,33 +3104,197 @@ async function calculateRoots() {
 }
 
 function toggleTrace() { isTraceMode = !isTraceMode; const btn = document.getElementById('btn-trace'); if (isTraceMode) { btn.classList.add('active'); btn.innerText = '关闭追踪'; } else { btn.classList.remove('active'); btn.innerText = '开启追踪'; drawGraph(); } }
-function initCanvas() { const wrap=document.getElementById('canvas-wrap'), dpr=window.devicePixelRatio||1; canvas.width=wrap.clientWidth*dpr; canvas.height=wrap.clientHeight*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); }
-function makeMappers() { const dpr=window.devicePixelRatio||1, w=canvas.width/dpr, h=canvas.height/dpr; return { w, h, mX: x=>((x-config.xMin)/(config.xMax-config.xMin))*w, mY: y=>h-((y-config.yMin)/(config.yMax-config.yMin))*h, invX: px=>config.xMin+(px/w)*(config.xMax-config.xMin), invY: py=>config.yMin+((h-py)/h)*(config.yMax-config.yMin) }; }
+const PLOT_TURN = 2 * Math.PI;
+const PLOT_FUNCTIONS = [['fx', '#0984e3', 'f'], ['gx', '#e17055', 'g']];
+let plotCurves = [];
+
+function makeMappers() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const dx = config.xMax - config.xMin, dy = config.yMax - config.yMin;
+    return { w, h, scaleX: w/dx, scaleY: h/dy,
+        mX: x => (x-config.xMin)/dx*w, mY: y => h-(y-config.yMin)/dy*h,
+        invX: px => config.xMin+px/w*dx, invY: py => config.yMax-py/h*dy };
+}
+function isPlotRangeValid(range) {
+    for (const axis of ['x', 'y']) {
+        const lo = range[axis+'Min'], hi = range[axis+'Max'], span = hi-lo;
+        if (!(span > 0) || !Number.isFinite(span) || !Number.isFinite(1/span)) return false;
+    }
+    return true;
+}
+function matchPolarScale(axis = 'x', range = config) {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const other = axis === 'x' ? 'y' : 'x';
+    const ratio = axis === 'x' ? h/w : w/h;
+    const min = other+'Min', max = other+'Max';
+    const mid = range[min] + (range[max]-range[min])/2;
+    const half = (range[axis+'Max']-range[axis+'Min'])*ratio/2;
+    const next = { ...range, [min]:mid-half, [max]:mid+half };
+    if (!isPlotRangeValid(next)) return false;
+    Object.assign(range, next);
+    return true;
+}
+let lastPlotSize = '';
+function resizePlot(force = false) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
+    const size = `${w}:${h}:${dpr}`;
+    if (state.mode !== 'plot' || !w || !h || (!force && size === lastPlotSize)) return;
+    lastPlotSize = size;
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+    ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    if (isPolarPlot) matchPolarScale();
+    syncRangeInputsFromConfig(true);
+    for (const key of ['fx', 'gx']) fitPlotFormula(document.getElementById('line-' + key));
+    drawGraph();
+}
+if (typeof ResizeObserver === 'function') {
+    const plotResizeObserver = new ResizeObserver(() => resizePlot());
+    plotResizeObserver.observe(document.getElementById('canvas-wrap'));
+}
+window.addEventListener('resize', () => resizePlot());
+
+// Keep the number of grid marks bounded even at extreme zooms or after a large range edit.
+function plotGridStep(span, count, minStep = 0) {
+    const raw = span/count, unit = 10**Math.floor(Math.log10(raw));
+    return Math.max(minStep, ([1,2,5,10].find(n => n*unit >= raw) || 10)*unit);
+}
+function paintPlotGrid({w,h,mX,mY,scaleX}) {
+    ctx.strokeStyle = '#f0f0f0'; ctx.lineWidth = 1; ctx.beginPath();
+    if (isPolarPlot) {
+        const cx = mX(0), cy = mY(0);
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+        const far = Math.hypot(Math.max(Math.abs(cx), Math.abs(w-cx)), Math.max(Math.abs(cy), Math.abs(h-cy)));
+        const near = Math.hypot(Math.max(0, -cx, cx-w), Math.max(0, -cy, cy-h));
+        const step = plotGridStep(Math.hypot(w,h)/scaleX, 6)*scaleX;
+        const first = Math.max(1, Math.ceil(near/step));
+        for (let i = 0; i < 10 && (first+i)*step <= far; i++) {
+            const r = (first+i)*step;
+            ctx.moveTo(cx+r,cy); ctx.arc(cx,cy,r,0,PLOT_TURN);
+        }
+        for (let i = 0; i < 12; i++) {
+            const theta = i*PLOT_TURN/12;
+            ctx.moveTo(cx,cy); ctx.lineTo(cx+far*Math.cos(theta),cy-far*Math.sin(theta));
+        }
+    } else {
+        const dx = plotGridStep(config.xMax-config.xMin, 20, 1), dy = plotGridStep(config.yMax-config.yMin, 20, 1);
+        const x0 = Math.ceil(config.xMin/dx)*dx, y0 = Math.ceil(config.yMin/dy)*dy;
+        for (let i=0; i<=21 && x0+i*dx <= config.xMax; i++) { const px=mX(x0+i*dx); ctx.moveTo(px,0); ctx.lineTo(px,h); }
+        for (let i=0; i<=21 && y0+i*dy <= config.yMax; i++) { const py=mY(y0+i*dy); ctx.moveTo(0,py); ctx.lineTo(w,py); }
+    }
+    ctx.stroke();
+    ctx.strokeStyle='#ccc'; ctx.lineWidth=1.5; ctx.beginPath();
+    if (config.yMin <= 0 && config.yMax >= 0) { ctx.moveTo(0,mY(0)); ctx.lineTo(w,mY(0)); }
+    if (config.xMin <= 0 && config.xMax >= 0) { ctx.moveTo(mX(0),0); ctx.lineTo(mX(0),h); }
+    ctx.stroke();
+}
+function plotPoint(evaluate, t, {mX,mY}) {
+    let value;
+    try { value = realNumber(evaluate(t)); }
+    catch (e) { if (e.code === 'NUMERICAL_LIMIT' && numericalWork) throw e; return null; }
+    if (!Number.isFinite(value)) return null;
+    const px = mX(isPolarPlot ? value*Math.cos(t) : t);
+    const py = mY(isPolarPlot ? value*Math.sin(t) : value);
+    return Number.isFinite(px) && Number.isFinite(py) ? { px, py, t, value } : null;
+}
+function paintGraph(map) {
+    const {w,h} = map, jumpLimit = 2*Math.hypot(w,h);
+    ctx.clearRect(0,0,w,h);
+    paintPlotGrid(map);
+    for (const {color,points} of plotCurves) {
+        ctx.strokeStyle=color; ctx.lineWidth=2.5; ctx.beginPath();
+        let last = null;
+        for (const point of points) {
+            if (!point) { last = null; continue; }
+            const {px,py} = point;
+            // A huge screen-space jump usually crosses a pole rather than a drawable segment.
+            if (!last || Math.hypot(px-last.px,py-last.py) > jumpLimit) ctx.moveTo(px,py);
+            else ctx.lineTo(px,py);
+            last = point;
+        }
+        ctx.stroke();
+    }
+}
+function samplePlotCurve(evaluate,count,map) {
+    const points = new Array(count+1);
+    const deadline = performance.now()+150;
+    try {
+        withNumericalWork(() => {
+            const visit = i => {
+                const t = isPolarPlot ? i/count*PLOT_TURN : map.invX(i/count*map.w);
+                points[i] = plotPoint(evaluate,t,map);
+            };
+            visit(0); visit(count);
+            // Cover all angles (or X values) at low resolution before refining a costly formula.
+            const stride = 2**Math.max(0, Math.floor(Math.log2(count/24)));
+            for (let step = stride; step >= 1; step /= 2) {
+                for (let i = step; i < count; i += step === stride ? step : 2*step) {
+                    if (performance.now() > deadline) return;
+                    visit(i);
+                }
+            }
+        }, {remaining:180000,deadline});
+    } catch (e) { if (e.code !== 'NUMERICAL_LIMIT') throw e; }
+    return points.filter(p => p !== undefined); // Retain explicit nulls at non-real/undefined samples.
+}
 function drawGraph() {
-    const {w,h,mX,mY}=makeMappers(); ctx.clearRect(0,0,w,h);
-    ctx.strokeStyle='#f0f0f0';ctx.lineWidth=1;ctx.beginPath(); for(let x=Math.floor(config.xMin);x<=config.xMax;x++){ctx.moveTo(mX(x),0);ctx.lineTo(mX(x),h);} for(let y=Math.floor(config.yMin);y<=config.yMax;y++){ctx.moveTo(0,mY(y));ctx.lineTo(w,mY(y));} ctx.stroke();
-    ctx.strokeStyle='#ccc';ctx.lineWidth=1.5;ctx.beginPath(); ctx.moveTo(0,mY(0));ctx.lineTo(w,mY(0)); ctx.moveTo(mX(0),0);ctx.lineTo(mX(0),h); ctx.stroke();
+    const map = makeMappers();
+    if (!map.w || !map.h) return;
     const scope = getCombinedScope();
-    [['fx','#0984e3'],['gx','#e17055']].forEach(([key,color])=>{
-        if(!state.expr[key]||syntaxGate(key))return;
-        try{ const compiled=math.compile(getEvalString(state.expr[key])); ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2.5; let first=true; for(let i=0;i<=w;i+=1.5){ const x = config.xMin+(i/w)*(config.xMax-config.xMin), y = evalWithLocalX(compiled, scope, x); if(typeof y==='number'&&isFinite(y)){ const py=mY(y); if(first){ctx.moveTo(i,py);first=false;}else{ctx.lineTo(i,py);} }else{first=true;} } ctx.stroke(); }catch(e){}
-    });
+    const count = isPolarPlot ? Math.max(720, Math.min(2048, Math.ceil(2*Math.max(map.w,map.h)))) : Math.ceil(map.w/1.5);
+    plotCurves = [];
+    for (const [key,color,label] of PLOT_FUNCTIONS) {
+        if (!state.expr[key] || syntaxGate(key)) continue;
+        try {
+            const evaluate = localEvaluator(math.compile(getEvalString(state.expr[key])),scope);
+            plotCurves.push({color,label,evaluate,points:samplePlotCurve(evaluate,count,map)});
+        } catch (e) {}  // One invalid expression must not hide the other graph.
+    }
+    paintGraph(map);
 }
 function drawTracker(px,py) {
-    drawGraph(); const {w,h,mX,mY,invX}=makeMappers(); const x=invX(px); ctx.save();
-    ctx.strokeStyle='rgba(80,80,80,0.3)';ctx.lineWidth=1; ctx.setLineDash([5,5]); ctx.beginPath();ctx.moveTo(px,0);ctx.lineTo(px,h);ctx.stroke(); ctx.setLineDash([]);
-    const scope = getCombinedScope(), hits=[];
-    [['fx','#0984e3','f'],['gx','#e17055','g']].forEach(([key,color,label])=>{
-        if(!state.expr[key]||syntaxGate(key))return;
-        try{ const compiled = math.compile(getEvalString(state.expr[key])); const y = evalWithLocalX(compiled, scope, x); if(typeof y!=='number'||!isFinite(y))return; const dotY=mY(y); ctx.beginPath();ctx.arc(px,dotY,6,0,Math.PI*2); ctx.fillStyle='white';ctx.fill(); ctx.beginPath();ctx.arc(px,dotY,4.5,0,Math.PI*2); ctx.fillStyle=color;ctx.fill(); hits.push({label,y,color}); }catch(e){}
-    });
-    if(!hits.length){ctx.restore();return;}
-    const xStr=parseFloat(x.toFixed(5)).toString(), lines=[{text:`x = ${xStr}`,color:'#444'}, ...hits.map(h=>({text:`${h.label}(x) = ${parseFloat(h.y.toFixed(5))}`,color:h.color}))];
-    const fSize=11.5,lineH=fSize+6,padX=10,padY=7,boxW=162, boxH=lines.length*lineH+padY*2;
-    let bx=px+16;if(bx+boxW>w-4)bx=px-boxW-16; let by=py-boxH/2;if(by<4)by=4;if(by+boxH>h-4)by=h-boxH-4; const r=7;
-    ctx.fillStyle='rgba(255,255,255,0.96)'; ctx.strokeStyle='rgba(0,0,0,0.11)';ctx.lineWidth=1; ctx.shadowColor='rgba(0,0,0,0.07)';ctx.shadowBlur=8; ctx.beginPath(); ctx.moveTo(bx+r,by);ctx.lineTo(bx+boxW-r,by); ctx.quadraticCurveTo(bx+boxW,by,bx+boxW,by+r); ctx.lineTo(bx+boxW,by+boxH-r); ctx.quadraticCurveTo(bx+boxW,by+boxH,bx+boxW-r,by+boxH); ctx.lineTo(bx+r,by+boxH); ctx.quadraticCurveTo(bx,by+boxH,bx,by+boxH-r); ctx.lineTo(bx,by+r); ctx.quadraticCurveTo(bx,by,bx+r,by); ctx.closePath();ctx.fill();ctx.stroke(); ctx.shadowBlur=0;
-    ctx.font=`${fSize}px 'Computer Modern Serif', 'CMU Serif', Georgia, serif`;ctx.textBaseline='middle';
-    lines.forEach((line,i)=>{ ctx.fillStyle=line.color; ctx.fillText(line.text,bx+padX,by+padY+lineH*i+lineH/2); }); ctx.restore();
+    const map = makeMappers(), {w,h,invX} = map;
+    if (!w || !h) return;
+    paintGraph(map);
+    const x = invX(px), hits = [];
+    ctx.save();
+    if (!isPolarPlot) {
+        ctx.strokeStyle='rgba(80,80,80,0.3)'; ctx.lineWidth=1; ctx.setLineDash([5,5]);
+        ctx.beginPath(); ctx.moveTo(px,0); ctx.lineTo(px,h); ctx.stroke(); ctx.setLineDash([]);
+    }
+    for (const {evaluate,points,label,color} of plotCurves) {
+        let hit = null;
+        if (isPolarPlot) {
+            let nearest = Infinity;
+            for (const point of points) {
+                if (!point || point.px < 0 || point.px > w || point.py < 0 || point.py > h) continue;
+                const distance = (point.px-px)**2+(point.py-py)**2;
+                if (distance < nearest) { nearest = distance; hit = point; }
+            }
+        } else hit = plotPoint(evaluate,x,map);
+        if (!hit) continue;
+        ctx.beginPath(); ctx.arc(hit.px,hit.py,6,0,PLOT_TURN); ctx.fillStyle='white'; ctx.fill();
+        ctx.beginPath(); ctx.arc(hit.px,hit.py,4.5,0,PLOT_TURN); ctx.fillStyle=color; ctx.fill();
+        hits.push({...hit,label,color});
+    }
+    if (!hits.length) { ctx.restore(); return; }
+    const fmt = n => Number(n.toPrecision(6)).toString().replace(/^-0$/, '0');
+    const lines = isPolarPlot
+        ? [{text:'极坐标（弧度）',color:'#444'}, ...hits.map(h=>({text:`${h.label}: θ = ${fmt(h.t)}, r = ${fmt(h.value)}`,color:h.color}))]
+        : [{text:`x = ${fmt(x)}`,color:'#444'}, ...hits.map(h=>({text:`${h.label}(x) = ${fmt(h.value)}`,color:h.color}))];
+    const fSize=11.5, lineH=fSize+6, padX=10, padY=7;
+    ctx.font=`${fSize}px 'KaTeX_Main', Georgia, serif`; ctx.textBaseline='middle';
+    const boxW=Math.min(w-8, Math.max(...lines.map(l=>ctx.measureText(l.text).width))+2*padX), boxH=lines.length*lineH+2*padY;
+    if (boxW <= 2*padX || h < boxH+8) { ctx.restore(); return; }
+    const bx = Math.max(4, Math.min(w-4-boxW, px+16+boxW <= w-4 ? px+16 : px-boxW-16));
+    const by = Math.max(4, Math.min(h-4-boxH, py-boxH/2));
+    ctx.fillStyle='rgba(255,255,255,0.96)'; ctx.strokeStyle='rgba(0,0,0,0.11)'; ctx.lineWidth=1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx,by,boxW,boxH,7); else ctx.rect(bx,by,boxW,boxH);
+    ctx.fill(); ctx.stroke();
+    lines.forEach((line,i)=>{ ctx.fillStyle=line.color; ctx.fillText(line.text,bx+padX,by+padY+lineH*i+lineH/2,boxW-2*padX); });
+    ctx.restore();
 }
 
 function initFitCanvas() { const wrap=document.getElementById('fit-canvas-wrap'), dpr=window.devicePixelRatio||1; fitCanvas.width=wrap.clientWidth*dpr; fitCanvas.height=wrap.clientHeight*dpr; fitCtx.setTransform(dpr,0,0,dpr,0,0); }
@@ -3113,22 +3345,90 @@ function drawFitGraph() {
 function canvasPixelCoords(canvasElem, clientX, clientY) { const rect = canvasElem.getBoundingClientRect(), dpr  = window.devicePixelRatio || 1, w = canvasElem.width / dpr, h = canvasElem.height / dpr; return { px: (clientX - rect.left) * (w / rect.width), py: (clientY - rect.top)  * (h / rect.height), w, h, rect }; }
 canvas.addEventListener('mousemove', e => { if (!isTraceMode) return; const { px, py } = canvasPixelCoords(canvas, e.clientX, e.clientY); drawTracker(px, py); });
 canvas.addEventListener('mousedown', e => { if (!isTraceMode) return; const { px, py } = canvasPixelCoords(canvas, e.clientX, e.clientY); drawTracker(px, py); });
-canvas.addEventListener('mouseleave', () => { drawGraph(); });
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (isTraceMode) return; const factor = e.deltaY > 0 ? 1.12 : 0.9, dx = (config.xMax - config.xMin) * (factor - 1), dy = (config.yMax - config.yMin) * (factor - 1); config.xMin -= dx / 2; config.xMax += dx / 2; config.yMin -= dy / 2; config.yMax += dy / 2; syncRangeInputsFromConfig(); drawGraph(); }, { passive: false });
+canvas.addEventListener('mouseleave', () => { if (isTraceMode && state.mode === 'plot') paintGraph(makeMappers()); });
+canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (isTraceMode || !e.deltaY) return;
+    const factor = e.deltaY > 0 ? 1.12 : 0.9;
+    applyPlotRange(scaledPlotRange(factor, factor, .5, .5, .5, .5));
+}, { passive: false });
 
-let touch1 = null, touch2 = null; function getTouchById(list, id) { for (const t of list) if (t.identifier === id) return t; return null; }
-canvas.addEventListener('touchstart', e => { e.preventDefault(); if (isTraceMode) { const { px, py } = canvasPixelCoords(canvas, e.touches[0].clientX, e.touches[0].clientY); drawTracker(px, py); return; } if (e.touches.length === 1) { touch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; touch2 = null; } else if (e.touches.length >= 2) { touch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; touch2 = { id: e.touches[1].identifier, x: e.touches[1].clientX, y: e.touches[1].clientY }; } }, { passive: false });
-canvas.addEventListener('touchmove', e => { e.preventDefault(); if (isTraceMode) { const { px, py } = canvasPixelCoords(canvas, e.touches[0].clientX, e.touches[0].clientY); drawTracker(px, py); return; } const rect = canvas.getBoundingClientRect(); if (e.touches.length === 1 && touch1 && !touch2) { const t = getTouchById(e.touches, touch1.id) || e.touches[0], dx = (t.clientX - touch1.x) / rect.width * (config.xMax - config.xMin), dy = (t.clientY - touch1.y) / rect.height * (config.yMax - config.yMin); config.xMin -= dx; config.xMax -= dx; config.yMin += dy; config.yMax += dy; touch1 = { id: t.identifier, x: t.clientX, y: t.clientY }; syncRangeInputsFromConfig(); drawGraph(); } else if (e.touches.length >= 2 && touch1 && touch2) { const ta = getTouchById(e.touches, touch1.id) || e.touches[0], tb = getTouchById(e.touches, touch2.id) || e.touches[1], prevDx = Math.abs(touch1.x - touch2.x), prevDy = Math.abs(touch1.y - touch2.y), curDx  = Math.abs(ta.clientX - tb.clientX), curDy  = Math.abs(ta.clientY - tb.clientY), midClientX = (ta.clientX + tb.clientX) / 2, midClientY = (ta.clientY + tb.clientY) / 2, anchorRatioX = (midClientX - rect.left) / rect.width, anchorRatioY = (midClientY - rect.top) / rect.height, anchorMathX  = config.xMin + anchorRatioX * (config.xMax - config.xMin), anchorMathY  = config.yMax - anchorRatioY * (config.yMax - config.yMin); if (prevDx > 5 && curDx > 5) { const scaleX = prevDx / curDx, xRange = (config.xMax - config.xMin) * scaleX; config.xMin = anchorMathX - anchorRatioX * xRange; config.xMax = config.xMin + xRange; } if (prevDy > 5 && curDy > 5) { const scaleY = prevDy / curDy, yRange = (config.yMax - config.yMin) * scaleY; config.yMax = anchorMathY + anchorRatioY * yRange; config.yMin = config.yMax - yRange; } const prevMidX = (touch1.x + touch2.x) / 2, prevMidY = (touch1.y + touch2.y) / 2, panDx = (midClientX - prevMidX) / rect.width * (config.xMax - config.xMin), panDy = (midClientY - prevMidY) / rect.height * (config.yMax - config.yMin); config.xMin -= panDx; config.xMax -= panDx; config.yMin += panDy; config.yMax += panDy; touch1 = { id: ta.identifier, x: ta.clientX, y: ta.clientY }; touch2 = { id: tb.identifier, x: tb.clientX, y: tb.clientY }; syncRangeInputsFromConfig(); drawGraph(); } }, { passive: false });
-canvas.addEventListener('touchend', e => { e.preventDefault(); if (e.touches.length === 0) { touch1 = null; touch2 = null; } else if (e.touches.length === 1) { touch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; touch2 = null; } }, { passive: false }); canvas.addEventListener('touchcancel', () => { touch1 = null; touch2 = null; });
+// Keep the point under the old finger midpoint anchored to the new midpoint.
+function scaledPlotRange(sx, sy, oldX, oldY, newX, newY) {
+    const dx = config.xMax-config.xMin, dy = config.yMax-config.yMin;
+    const xMin = config.xMin + oldX*dx - newX*dx*sx;
+    const yMax = config.yMax - oldY*dy + newY*dy*sy;
+    return {xMin, xMax:xMin+dx*sx, yMin:yMax-dy*sy, yMax};
+}
+function getTouchById(list, id) { for (const t of list) if (t.identifier === id) return t; return null; }
+let plotTouches = [];
+function capturePlotTouches(e) { plotTouches = Array.from(e.touches).slice(0,2); }
+function traceTouch(touch) {
+    if (!touch) return;
+    const {px,py} = canvasPixelCoords(canvas,touch.clientX,touch.clientY);
+    drawTracker(px,py);
+}
+canvas.addEventListener('touchstart', e => {
+    e.preventDefault();
+    capturePlotTouches(e);
+    if (isTraceMode) traceTouch(e.touches[0]);
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (isTraceMode) { traceTouch(e.touches[0]); return; }
+    if (!plotTouches.length) return;
+    const rect = canvas.getBoundingClientRect();
+    const current = plotTouches.map(t => getTouchById(e.touches,t.identifier));
+    if (current.some(t => !t) || !rect.width || !rect.height) return;
+    const center = (touches, axis) => touches.reduce((sum,t)=>sum+t[axis],0)/touches.length;
+    const x = touches => (center(touches,'clientX')-rect.left)/rect.width;
+    const y = touches => (center(touches,'clientY')-rect.top)/rect.height;
+    let sx = 1, sy = 1;
+    if (current.length === 2) {
+        const span = (touches,axis) => Math.abs(touches[0][axis]-touches[1][axis]);
+        const ratio = (oldSpan,newSpan) => oldSpan>5 && newSpan>5 ? oldSpan/newSpan : 1;
+        const dx = span(plotTouches,'clientX'), dy = span(plotTouches,'clientY');
+        const cx = span(current,'clientX'), cy = span(current,'clientY');
+        if (isPolarPlot) sx = sy = ratio(Math.hypot(dx,dy),Math.hypot(cx,cy));
+        else { sx = ratio(dx,cx); sy = ratio(dy,cy); }
+    }
+    applyPlotRange(scaledPlotRange(sx,sy,x(plotTouches),y(plotTouches),x(current),y(current)));
+    plotTouches = current;
+}, { passive: false });
+canvas.addEventListener('touchend', e => { e.preventDefault(); capturePlotTouches(e); }, { passive: false });
+canvas.addEventListener('touchcancel', () => { plotTouches = []; });
 
-let fitTouch1 = null, fitTouch2 = null;
 fitCanvas.addEventListener('wheel', e => { e.preventDefault(); const factor = e.deltaY > 0 ? 1.12 : 0.9, dx = (fitConfig.xMax - fitConfig.xMin) * (factor - 1), dy = (fitConfig.yMax - fitConfig.yMin) * (factor - 1); fitConfig.xMin -= dx / 2; fitConfig.xMax += dx / 2; fitConfig.yMin -= dy / 2; fitConfig.yMax += dy / 2; syncFitRangeInputsFromConfig(); drawFitGraph(); }, { passive: false });
 fitCanvas.addEventListener('touchstart', e => { e.preventDefault(); if (e.touches.length === 1) { fitTouch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; fitTouch2 = null; } else if (e.touches.length >= 2) { fitTouch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; fitTouch2 = { id: e.touches[1].identifier, x: e.touches[1].clientX, y: e.touches[1].clientY }; } }, { passive: false });
 fitCanvas.addEventListener('touchmove', e => { e.preventDefault(); const rect = fitCanvas.getBoundingClientRect(); if (e.touches.length === 1 && fitTouch1 && !fitTouch2) { const t = getTouchById(e.touches, fitTouch1.id) || e.touches[0], dx = (t.clientX - fitTouch1.x) / rect.width * (fitConfig.xMax - fitConfig.xMin), dy = (t.clientY - fitTouch1.y) / rect.height * (fitConfig.yMax - fitConfig.yMin); fitConfig.xMin -= dx; fitConfig.xMax -= dx; fitConfig.yMin += dy; fitConfig.yMax += dy; fitTouch1 = { id: t.identifier, x: t.clientX, y: t.clientY }; syncFitRangeInputsFromConfig(); drawFitGraph(); } else if (e.touches.length >= 2 && fitTouch1 && fitTouch2) { const ta = getTouchById(e.touches, fitTouch1.id) || e.touches[0], tb = getTouchById(e.touches, fitTouch2.id) || e.touches[1], prevDx = Math.abs(fitTouch1.x - fitTouch2.x), prevDy = Math.abs(fitTouch1.y - fitTouch2.y), curDx  = Math.abs(ta.clientX - tb.clientX), curDy  = Math.abs(ta.clientY - tb.clientY), midClientX = (ta.clientX + tb.clientX) / 2, midClientY = (ta.clientY + tb.clientY) / 2, anchorRatioX = (midClientX - rect.left) / rect.width, anchorRatioY = (midClientY - rect.top) / rect.height, anchorMathX  = fitConfig.xMin + anchorRatioX * (fitConfig.xMax - fitConfig.xMin), anchorMathY  = fitConfig.yMax - anchorRatioY * (fitConfig.yMax - fitConfig.yMin); if (prevDx > 5 && curDx > 5) { const scaleX = prevDx / curDx, xRange = (fitConfig.xMax - fitConfig.xMin) * scaleX; fitConfig.xMin = anchorMathX - anchorRatioX * xRange; fitConfig.xMax = fitConfig.xMin + xRange; } if (prevDy > 5 && curDy > 5) { const scaleY = prevDy / curDy, yRange = (fitConfig.yMax - fitConfig.yMin) * scaleY; fitConfig.yMax = anchorMathY + anchorRatioY * yRange; fitConfig.yMin = fitConfig.yMax - yRange; } const prevMidX = (fitTouch1.x + fitTouch2.x) / 2, prevMidY = (fitTouch1.y + fitTouch2.y) / 2, panDx = (midClientX - prevMidX) / rect.width * (fitConfig.xMax - fitConfig.xMin), panDy = (midClientY - prevMidY) / rect.height * (fitConfig.yMax - fitConfig.yMin); fitConfig.xMin -= panDx; fitConfig.xMax -= panDx; fitConfig.yMin += panDy; fitConfig.yMax += panDy; fitTouch1 = { id: ta.identifier, x: ta.clientX, y: ta.clientY }; fitTouch2 = { id: tb.identifier, x: tb.clientX, y: tb.clientY }; syncFitRangeInputsFromConfig(); drawFitGraph(); } }, { passive: false });
 fitCanvas.addEventListener('touchend', e => { e.preventDefault(); if (e.touches.length === 0) { fitTouch1 = null; fitTouch2 = null; } else if (e.touches.length === 1) { fitTouch1 = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY }; fitTouch2 = null; } }, { passive: false }); fitCanvas.addEventListener('touchcancel', () => { fitTouch1 = null; fitTouch2 = null; });
 
-function syncRangeInputsFromConfig() { document.getElementById('xMin').value = +config.xMin.toFixed(3); document.getElementById('xMax').value = +config.xMax.toFixed(3); document.getElementById('yMin').value = +config.yMin.toFixed(3); document.getElementById('yMax').value = +config.yMax.toFixed(3); }
-function syncFromInput() { config.xMin = parseFloat(document.getElementById('xMin').value); config.xMax = parseFloat(document.getElementById('xMax').value); config.yMin = parseFloat(document.getElementById('yMin').value); config.yMax = parseFloat(document.getElementById('yMax').value); drawGraph(); }
+function syncRangeInputsFromConfig(preserveEditing = false) {
+    for (const axis of ['x','y']) {
+        const lo = config[axis+'Min'], hi = config[axis+'Max'];
+        // Show short bounds on phones. Keep additional digits only if both would round to the same value.
+        let digits = 5;
+        while (digits < 17 && +lo.toPrecision(digits) === +hi.toPrecision(digits)) digits++;
+        for (const end of ['Min','Max']) {
+            const k = axis+end, input = document.getElementById(k);
+            if (!preserveEditing || input !== document.activeElement) input.value = +config[k].toPrecision(digits);
+        }
+    }
+}
+function applyPlotRange(next) {
+    if (!isPlotRangeValid(next)) return false;
+    Object.assign(config,next);
+    syncRangeInputsFromConfig();
+    drawGraph();
+    return true;
+}
+function syncFromInput(changed) {
+    // Do not feed the rounded labels back into the other (unchanged) bounds.
+    const next = { ...config, [changed]:document.getElementById(changed).valueAsNumber };
+    if (!isPlotRangeValid(next) || (isPolarPlot && !matchPolarScale(changed?.[0],next)) || !applyPlotRange(next)) {
+        syncRangeInputsFromConfig();
+    }
+}
 function syncFitRangeInputsFromConfig() { document.getElementById('fitXMin').value = +fitConfig.xMin.toFixed(3); document.getElementById('fitXMax').value = +fitConfig.xMax.toFixed(3); document.getElementById('fitYMin').value = +fitConfig.yMin.toFixed(3); document.getElementById('fitYMax').value = +fitConfig.yMax.toFixed(3); }
 function syncFitFromInput() { fitConfig.xMin = parseFloat(document.getElementById('fitXMin').value); fitConfig.xMax = parseFloat(document.getElementById('fitXMax').value); fitConfig.yMin = parseFloat(document.getElementById('fitYMin').value); fitConfig.yMax = parseFloat(document.getElementById('fitYMax').value); drawFitGraph(); }
 
