@@ -64,14 +64,18 @@ async function main() {
             const d=await page.evaluate(()=>{
                 const r=s=>document.querySelector(s).getBoundingClientRect();
                 return {screen:r('#main-screen').height, nav:r('#nav-main').toJSON(), toggle:r('#plot-coords').toJSON(),
-                    f:r('#line-fx').toJSON(),g:r('#line-gx').toJSON(),canvas:r('#plotCanvas').height};
+                    f:r('#line-fx').toJSON(),g:r('#line-gx').toJSON(), trace:r('#btn-trace').toJSON(),
+                    screenBox:r('#main-screen').toJSON(),canvas:r('#plotCanvas').height};
             });
             near(d.screen,132);
             near(d.nav.height,d.toggle.height);
             near(d.nav.width,d.toggle.width,0.05);
-            near(d.f.right+5,d.toggle.left);
+            near(d.toggle.right+5,d.trace.left);
+            near(d.toggle.top+d.toggle.bottom,d.trace.top+d.trace.bottom);
+            assert(d.toggle.top > d.screenBox.bottom);
+            near(d.f.width,d.screenBox.width-30);
+            near(d.f.width,d.g.width);
             near(d.f.height,d.g.height);
-            near((d.f.top+d.g.bottom)/2,(d.toggle.top+d.toggle.bottom)/2);
             assert(d.canvas>100);
             assert.equal((await lineSize(page,'fx')).font,17);
         }
@@ -157,7 +161,7 @@ async function main() {
         if (process.env.PLOT_SCREENSHOT) await page.screenshot({path:process.env.PLOT_SCREENSHOT});
         groups++;
 
-        await expression(page,'f',[...'12345678901234567890123']);
+        await expression(page,'f',[...'1234567890123456789012345678']);
         await page.tap('#nav-plot');
         const medium=await lineSize(page,'fx');
         assert(medium.font<17 && medium.font>12 && medium.dx<=1,JSON.stringify(medium));

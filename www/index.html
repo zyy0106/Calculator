@@ -77,7 +77,7 @@
         .screen.screen-fixed #calc-res-val { margin-bottom: 0; } /* D1: const panel keeps its exact v3 height (88px) */
         #single-line-display > .katex-display { margin: 2px 0; }
         .plot-info-area {
-            display: none; flex: 1 1 0; min-height: 0; align-items: center; gap: var(--nav-gap);
+            display: none; flex: 1 1 0; min-height: 0;
         }
         .plot-formulas {
             display: grid; grid-template-rows: repeat(2, minmax(0, 1fr));
@@ -93,11 +93,14 @@
         }
         .plot-math > .katex-display { margin: 2px 0; text-align: left; }
         .latex-line.ec-tight .plot-math > .katex-display { margin: 0; }
+        .plot-controls {
+            display: flex; align-items: center; gap: var(--nav-gap); margin-top: 2px; flex-shrink: 0;
+        }
         #plot-coords {
-            /* The same column width as the top navigation, before the screen's own insets. */
-            width: calc((100% + 2 * var(--screen-inset) + 2px - (var(--nav-cols) - 1) * var(--nav-gap)) / var(--nav-cols));
+            width: calc((100% - (var(--nav-cols) - 1) * var(--nav-gap)) / var(--nav-cols));
             flex: none; padding: 0; white-space: nowrap; font-size: min(13px, 3.4vw);
         }
+        #btn-trace { flex: 1; height: 36px; }
 
         @keyframes blink { 50% { opacity: 0; } }
         .cursor-blink {
@@ -535,7 +538,6 @@
                 <div class="latex-line" id="line-fx" tabindex="0" aria-label="f(x) 表达式"><div class="plot-math"></div></div>
                 <div class="latex-line" id="line-gx" tabindex="0" aria-label="g(x) 表达式"><div class="plot-math"></div></div>
             </div>
-            <button id="plot-coords" type="button" class="nav-btn" aria-pressed="false" onclick="togglePlotCoordinates()"></button>
         </div>
         <div id="calc-res-val" style="text-align:right;font-weight:800;font-size:20px;font-family:var(--cm);">0</div>
     </div>
@@ -563,7 +565,10 @@
             <div class="boundary-item"><span>Y Min</span><input type="number" id="yMin" value="-6"  step="1" onchange="syncFromInput(this.id)"></div>
             <div class="boundary-item"><span>Y Max</span><input type="number" id="yMax" value="6"   step="1" onchange="syncFromInput(this.id)"></div>
         </div>
-        <button id="btn-trace" class="nav-btn" onclick="toggleTrace()" style="height: 36px; margin-top: 2px; flex-shrink:0;">开启追踪</button>
+        <div class="plot-controls">
+            <button id="plot-coords" type="button" class="nav-btn" aria-pressed="false" onclick="togglePlotCoordinates()"></button>
+            <button id="btn-trace" class="nav-btn" onclick="toggleTrace()">开启追踪</button>
+        </div>
     </div>
 
     <div id="fit-data-panel" style="display:none; flex-direction:column; gap:8px; flex:1; background:white; border-radius:14px; padding:12px; border:1px solid #ddd; overflow-y:hidden;">
