@@ -22,7 +22,7 @@ const chk = (ok, info) => ({ ok: !!ok, info });
 const num = s => { const m = /=\s*(-?[0-9.]+(?:e[+-]?\d+)?)/i.exec(s || ''); return m ? parseFloat(m[1]) : NaN; };
 const near = (a, b, t = 1e-8) => Number.isFinite(a) && Math.abs(a - b) <= t * Math.max(1, Math.abs(b));
 const EXP = {
-  r2: 'f(x),g(x),∫,d/dx,←,→', r3: ',√,x2,ln,(,)', r4: 'sin,cos,tan,π,e',
+  r2: 'x,f(x),g(x),∫,←,→', r3: ',√,x2,ln,(,)', r4: 'sin,cos,tan,π,e',
   r5: '7,8,9,DEL,AC', r6: '4,5,6,×,÷', r7: '1,2,3,+,-', r8: '0,.,×10n,Ans,=' };
 
 async function newPage(browser, w, h, errs) {
@@ -73,7 +73,7 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       await T('K', tab + ' 7 rows text', () => chk(k.rows.join('|') === Object.values(EXP).join('|'), k.rows));
       await T('K', tab + ' cols 6,6,5,5,5,5,5', () => chk(k.cols.join() === '6,6,5,5,5,5,5', k.cols));
       await T('K', tab + ' row3[0] is frac, long-press ids', () => chk(k.frac === "append('frac(')" && k.ids[0] === ',key-sqrt,key-sq,key-ln,,' && k.ids[1] === 'key-sin,key-cos,key-tan,,', k));
-      await T('K', tab + ' row1 a b c x y z 物理常数', () => chk(k.var1 === 'a,b,c,x,y,z,物理常数', k.var1));
+      await T('K', tab + ' row1 a b c y z 物理常数', () => chk(k.var1 === 'a,b,c,y,z,物理常数', k.var1));
     }
     await T('K', 'old elements gone', async () => { const g = await p.evaluate(() => ({
       pair: document.querySelectorAll('.kb-pair').length, logb: !!document.getElementById('key-logb'),
@@ -113,7 +113,29 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       await p.mouse.move(c.x + 20, c.y, { steps: 3 }); await p.waitForTimeout(500); const b = await bubble(p);
       await p.mouse.up(); await p.waitForTimeout(40); const s = await st(p); return chk(b === null && s.ser === '5', { b, s }); });
 
-    // ---- C: new nodes compute ----
+    await T('L', 'short integral, hold to select derivative', async () => {
+  await prep(p, []); await tap(p, 'key-int'); await feed(p, ['x', 'R', '0', 'R', '1']);
+  const integral = await st(p);
+  await prep(p, []); const pick = await longPress(p, 'key-int', 0); await feed(p, ['x', 'R', '1']);
+  const derivative = await st(p);
+  return chk(near(num(integral.res), 0.5) && near(num(derivative.res), 1) && pick.b.items[0].t === 'd/dx', { integral, derivative });
+});
+await T('L', 'cube-root label uses bundled 3 and radical glyphs', async () => {
+  await prep(p, []); const r = await longPress(p, 'key-sqrt', 'blank');
+  return chk(r.b.items[0].t.replace(/\s/g, '') === '3√', r.b.items[0]);
+});
+await T('L', 'matrix display empty on entry, empty EXE and after AC', async () => {
+  const r = await p.evaluate(() => {
+    switchMode('matrix'); setMatrixTarget('calc');
+    const visible = () => ['matrix-calc-display','matrix-answer'].map(id => document.getElementById(id).textContent);
+    const initial = visible(); calculateMatrix(); const emptyExe = visible();
+    appendMatrixToken('A'); calculateMatrix(); const computed = visible(); clearMatrixCalc();
+    return {initial, emptyExe, computed, cleared:visible()};
+  });
+  return chk([...r.initial, ...r.emptyExe, ...r.cleared].every(t => t === '') && r.computed[1] !== '',r);
+});
+
+// ---- C: new nodes compute ----
     const NC = [['cbrt(27)=3', ['cbrt(', '2', '7'], 3], ['nthRoot(32,5)=2', ['nroot(', '3', '2', 'R', '5'], 2],
       ['2^3=8', ['2', '^{}', '3'], 8], ['lg(100)=2', ['lg(', '1', '0', '0'], 2]];
     for (const [name, seq, val] of NC) await T('C', name, async () => { await prep(p, []); await feed(p, seq); const s = await st(p); return chk(near(num(s.res), val), s); });
@@ -150,7 +172,7 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       const tw = n => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().width; };
       const txt = (root, ch) => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.nodeValue === ch) return n; return null; };
       const kb = [...document.querySelectorAll('#keyboard-area button')];
-      const src = { '8': [kb.find(b => b.innerText.trim() === '8'), '8'], x: [kb.find(b => b.innerText.replace(/\s/g, '') === 'd/dx'), 'x'],
+      const src = { '8': [kb.find(b => b.innerText.trim() === '8'), '8'], x: [kb.find(b => b.getAttribute('onclick') === "append('x')"), 'x'],
         'π': [kb.find(b => b.innerText.trim() === 'π'), '\\pi'], '∫': [kb.find(b => b.innerText.trim() === '∫'), '\\displaystyle\\int'] };
       const out = {};
       for (const ch in src) { const [btn, tex] = src[ch]; const bn = btn && txt(btn, ch); if (!bn) { out[ch] = 'no button text'; continue; }
@@ -234,6 +256,7 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
         else if (k === 'AC') await clickSel(q, KB + 'button[onclick="clearAll()"]');
         else if (k === 'POW') await longPress(q, 'key-sq', 1);
         else if (k === 'SQRT') await tap(q, 'key-sqrt');
+        else if (k === 'int(') await tap(q, 'key-int');
         else if (k === 'SIN') await tap(q, 'key-sin');
         else await clickSel(q, 'button[onclick="append(\'' + k + '\')"]');
       }
@@ -287,9 +310,24 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       await clickSel(v, '#nav-main'); await keys(v, ['AC', 'f(', '2', '=']); const res = await resText(v);
       return chk(saved === '已保存' && near(num(res), 3), { saved, res }); });
     await T('W', 'roots: valid f(x)=x+1 finds -1', async () => {
-      await clickSel(v, '#nav-roots'); await v.evaluate(() => { document.getElementById('rootX1').value = '-5'; document.getElementById('rootX2').value = '5'; calculateRoots(); });
-      const t = await v.evaluate(() => document.getElementById('root-list').innerText); return chk(/[-\u2212]1(\D|$)/.test(t) && t.indexOf(ZH.OP_CONSECUTIVE) < 0, t); });
+      await clickSel(v, '#nav-roots'); await v.evaluate(() => { document.getElementById('rootX1').value = '-5'; document.getElementById('rootX2').value = '5'; return calculateRoots(); });
+      const roots = await v.locator('#root-list annotation').allTextContents(); return chk(roots.length === 1 && near(Number(roots[0].split(' = ')[1]),-1,1e-12), roots); });
     await v.close();
+
+    await T('W', 'root search paints progress and cancels when bounds change', async () => {
+      const q = await newPage(browser, 360, 640, errs);
+      try {
+        const r = await q.evaluate(async () => {
+          state.expr.fx = 'sin(500*x)'; switchMode('roots');
+          const list = document.getElementById('root-list');
+          const search = calculateRoots(); const progress = list.textContent;
+          const field = document.getElementById('rootX2'); field.value = '1'; field.dispatchEvent(new Event('input'));
+          await search;
+          return {progress, final: list.textContent};
+        });
+        return chk(r.progress === '求根中…' && r.final === '', r);
+      } finally { await q.close(); }
+    });
 
     // ---- Y: D1 formula + result line vertically centred as a group (|top - bottom| <= 2px) ----
     NUM.center = {};

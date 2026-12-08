@@ -114,7 +114,7 @@
             text-align: center; white-space: nowrap; overflow: hidden;
             text-overflow: ellipsis; max-width: 100%; line-height: 1;
         }
-        #var-btns-row { display: grid; grid-template-columns: repeat(6, 1fr) 1.9fr; gap: 6px; flex-shrink: 0; }
+        #var-btns-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 1.9fr; gap: 6px; flex-shrink: 0; }
         .btn-var-sm {
             height: 26px; border: 1px solid #e0e6ed; border-radius: 8px;
             background: #fff; cursor: pointer; transition: all 0.1s;
@@ -609,7 +609,7 @@
             <div class="matrix-calc-body">
                 <div class="matrix-calc-top">
                     <div id="matrix-calc-display" class="matrix-calc-display"></div>
-                    <div id="matrix-answer" class="matrix-answer">---</div>
+                    <div id="matrix-answer" class="matrix-answer"></div>
                 </div>
                 <div class="matrix-keypad">
                     <div class="matrix-key-row four">
@@ -674,7 +674,6 @@
         <button class="btn-var-sm" onclick="append('a')">a</button>
         <button class="btn-var-sm" onclick="append('b')">b</button>
         <button class="btn-var-sm" onclick="append('c')">c</button>
-        <button class="btn-var-sm" onclick="append('x')">x</button>
         <button class="btn-var-sm" onclick="append('y')">y</button>
         <button class="btn-var-sm" onclick="append('z')">z</button>
         <button class="btn-var-sm btn-const" id="btn-const" onclick="toggleConstPanel()">物理常数</button>
@@ -682,10 +681,10 @@
 
         <div class="keyboard" id="keyboard-area">
             <div class="kb-row-6">
+        <button class="mv" onclick="append('x')">x</button>
         <button class="btn-func" onclick="append('f(')"><span class="mv">f</span>(<span class="mv">x</span>)</button>
         <button class="btn-func" onclick="append('g(')"><span class="mv">g</span>(<span class="mv">x</span>)</button>
-        <button onclick="append('int(')"><span class="k-size2">∫</span></button>
-        <button onclick="append('deriv(')">d/d<span class="mv">x</span></button>
+        <button class="key-long" id="key-int" aria-label="积分，长按选择求导"><span class="k-size2">∫</span></button>
         <button onclick="moveCursor(-1)">←</button>
         <button onclick="moveCursor(1)">→</button>
             </div>
@@ -1939,42 +1938,118 @@ function evalWithLocalX(code, scope, xVal) {
     }
 }
 
+/* Numerical work is shared by nested calculus calls. Do not allocate/copy a scope per sample. */
+let numericalWork = null;
+function withNumericalWork(fn, work) {
+    if (numericalWork) return fn();
+    numericalWork = work || { remaining: 120000, deadline: performance.now() + 500 };
+    try { return fn(); } finally { numericalWork = null; }
+}
+function countNumericalSample() {
+    if (numericalWork && (--numericalWork.remaining < 0 ||
+        ((numericalWork.remaining & 63) === 0 && performance.now() > numericalWork.deadline))) {
+        const err = new Error('算式过于复杂：已达到数值计算上限'); err.code = 'NUMERICAL_LIMIT'; throw err;
+    }
+}
+const nodeCompileCache = new WeakMap();
+function compileNumericNode(node) {
+    if (!nodeCompileCache.has(node)) nodeCompileCache.set(node, node.compile());
+    return nodeCompileCache.get(node);
+}
+function localEvaluator(code, scope) {
+    const local = new Map();
+    if (scope && typeof scope.keys === 'function' && typeof scope.get === 'function') {
+        for (const key of scope.keys()) local.set(key, scope.get(key));
+    } else if (scope) for (const [key, value] of Object.entries(scope)) local.set(key, value);
+    return x => { local.set('x', x); return code.evaluate(local); };
+}
+function realNumber(v) { return Number.isFinite(v) ? v : v && v.im === 0 && Number.isFinite(v.re) ? v.re : NaN; }
+
 function customInt(args, mathObj, scope) {
-    const lower = args[1].compile().evaluate(scope), upper = args[2].compile().evaluate(scope);
-    if (typeof lower !== 'number' || typeof upper !== 'number') return NaN;
-    const code = args[0].compile();
-    const n = 1000, h = (upper - lower) / n;
-    let sum = evalWithLocalX(code, scope, lower) + evalWithLocalX(code, scope, upper);
-    for (let i = 1; i < n; i++) sum += evalWithLocalX(code, scope, lower + i * h) * (i % 2 === 0 ? 2 : 4);
-    return sum * h / 3;
+    return withNumericalWork(() => {
+        const lower = compileNumericNode(args[1]).evaluate(scope), upper = compileNumericNode(args[2]).evaluate(scope);
+        if (!Number.isFinite(lower) || !Number.isFinite(upper) || !Number.isFinite(upper - lower)) return NaN;
+        if (lower === upper) return 0;
+        const evalAt = localEvaluator(compileNumericNode(args[0]), scope);
+        const sample = x => {
+            countNumericalSample();
+            const v = realNumber(evalAt(x));
+            if (!Number.isFinite(v)) throw new Error('积分采样点无有限实数值');
+            return v;
+        };
+        function adapt(a, b, fa, fm, fb, estimate, tolerance, roundoff, depth) {
+            const m = a + (b - a) / 2;
+            const l = sample(a + (m - a) / 2), r = sample(m + (b - m) / 2);
+            const sl = ((fa + 4*l + fm) / 6) * (m - a), sr = ((fm + 4*r + fb) / 6) * (b - m);
+            const diff = sl + sr - estimate;
+            if (Math.abs(diff) <= 15 * Math.max(tolerance, roundoff)) return sl + sr + diff / 15;
+            if (depth === 0 || m === a || m === b) throw new Error('积分未能收敛');
+            return adapt(a, m, fa, l, fm, sl, tolerance / 2, roundoff, depth - 1)
+                 + adapt(m, b, fm, r, fb, sr, tolerance / 2, roundoff, depth - 1);
+        }
+        // Seed separate panels before adapting so a single Simpson panel cannot hide ordinary oscillations.
+        const a = Math.min(lower, upper), b = Math.max(lower, upper), panels = 10;
+        let x = a, fx = sample(a), total = 0, correction = 0;
+        for (let i = 1; i <= panels; i++) {
+            const y = i === panels ? b : a + (b-a)*((i + 0.29*Math.sin(2.399963229728653*i))/panels);
+            const fy = sample(y), fm = sample(x + (y-x)/2);
+            const estimate = ((fx + 4*fm + fy)/6) * (y-x);
+            const tol = 2e-11/panels + 2e-10 * Math.max(Math.abs(estimate), (y-x)*Math.max(Math.abs(fx),Math.abs(fm),Math.abs(fy)));
+            const piece = adapt(x, y, fx, fm, fy, estimate, tol, 2e-15*Math.max(1,Math.abs(estimate)), 32) - correction;
+            const sum = total + piece; correction = (sum - total) - piece; total = sum;
+            x = y; fx = fy;
+        }
+        return lower < upper ? total : -total;
+    });
 }
 customInt.rawArgs = true;
 
+const symbolicDerivatives = new WeakMap();
 function customDeriv(args, mathObj, scope) {
-    const val = args[1].compile().evaluate(scope);
-    if (typeof val !== 'number') return NaN;
-    const code = args[0].compile();
-    let result;
-    try {
-        if (scope instanceof Map) {
-            const ls = new Map(scope); ls.set('x', val);
-            result = mathObj.derivative(args[0], 'x').evaluate(ls);
-        } else if (scope && typeof scope.set === 'function') {
-            const has = scope.has('x'), old = scope.get('x');
-            scope.set('x', val); result = mathObj.derivative(args[0], 'x').evaluate(scope);
-            if (has) scope.set('x', old); else scope.delete('x');
-        } else {
-            const ls = Object.assign({}, scope, { x: val });
-            result = mathObj.derivative(args[0], 'x').evaluate(ls);
+    return withNumericalWork(() => {
+        const node = args[0], x = compileNumericNode(args[1]).evaluate(scope);
+        if (!Number.isFinite(x)) return NaN;
+        if (!symbolicDerivatives.has(node)) {
+            let n = 0;
+            node.traverse(() => n++);
+            let code = null;
+            // Bound symbolic expansion; for long formulas use a local numerical stencil instead.
+            if (n <= 48) try { code = mathObj.derivative(node, 'x', { simplify: false }).compile(); } catch (_) { /* use stencil */ }
+            symbolicDerivatives.set(node, code);
         }
-    } catch(e) {
-        const h = 1e-7;
-        const v1 = evalWithLocalX(code, scope, val + h), v2 = evalWithLocalX(code, scope, val - h);
-        result = (v1 - v2) / (2 * h);
-    }
-    return result;
+        const symbolic = symbolicDerivatives.get(node);
+        if (symbolic) {
+            try {
+                const v = realNumber(localEvaluator(symbolic, scope)(x));
+                if (Number.isFinite(v)) return v;
+            } catch (e) { if (e.code === 'NUMERICAL_LIMIT') throw e; }
+        }
+        const evalAt = localEvaluator(compileNumericNode(node), scope);
+        const sample = v => {
+            countNumericalSample();
+            try { return realNumber(evalAt(v)); } catch (e) { if (e.code === 'NUMERICAL_LIMIT') throw e; return NaN; }
+        };
+        // Five-point centered stencil with refinement; use the most stable pair, not the smallest h.
+        let old = NaN, best = NaN, error = Infinity;
+        const fx = sample(x);
+        if (!Number.isFinite(fx)) return NaN;
+        for (let i = 0; i < 10; i++) {
+            const h = 0.0008*Math.max(1,Math.abs(x)) * 0.5**i;
+            const a = sample(x-2*h), b = sample(x-h), c = sample(x+h), d = sample(x+2*h);
+            const v = (8*(c-b)-(d-a))/(12*h);
+            if (!Number.isFinite(v)) { old = NaN; continue; }
+            if (Number.isFinite(old)) {
+                const delta = Math.abs(v-old);
+                if (delta < error) { best = v + (v-old)/15; error = delta; }
+                if (delta <= 2e-9*Math.max(1,Math.abs(v))) break;
+            }
+            old = v;
+        }
+        return best;
+    });
 }
 customDeriv.rawArgs = true;
+
 math.import({
     int: customInt,
     deriv: customDeriv,
@@ -2210,8 +2285,7 @@ function calculate() {
     if (ser.trim() === '') { resVal.innerText = '0'; return; }
     { const synErr = syntaxGate(key, true); if (synErr) { resVal.innerText = synErr; return; } }
     try {
-        math.parse(ser);
-        const res = math.evaluate(ser, getCombinedScope());
+        const res = withNumericalWork(() => math.compile(ser).evaluate(getCombinedScope()));
         const num = typeof res === 'number' ? res : parseFloat(math.format(res));
         if (!isFinite(num)) { resVal.innerText = '数学错误'; return; }
         lastAnswerVal = num; lastAnswerStr = math.format(res, { precision:10 });
@@ -2224,7 +2298,7 @@ function calculate() {
         const msg = e.message || '';
         if (/SyntaxError|Unexpected|parse error/i.test(e.name + msg)) resVal.innerText = '语法错误';
         else if (xUndefinedErr(e)) resVal.innerText = '错误: x 未定义';
-        else resVal.innerText = '数学错误';
+        else resVal.innerText = e.code === 'NUMERICAL_LIMIT' ? e.message : '数学错误';
     }
 }
 
@@ -2501,9 +2575,42 @@ function matrixMultiply(a,b) {
     if(typeof a==='number'&&isMatrixValue(b)) return {rows:b.rows,cols:b.cols,values:b.values.map(row=>row.map(v=>a*v))};
     return a*b;
 }
-function matrixDet(m) { if(!isMatrixValue(m)||m.rows!==m.cols) matrixError('行列式要求方阵'); const a=m.values.map(row=>row.slice()); let det=1; for(let i=0;i<m.rows;i++){let p=i;for(let r=i+1;r<m.rows;r++)if(Math.abs(a[r][i])>Math.abs(a[p][i]))p=r;if(Math.abs(a[p][i])<1e-12)return 0;if(p!==i){[a[i],a[p]]=[a[p],a[i]];det=-det;}const pivot=a[i][i];det*=pivot;for(let r=i+1;r<m.rows;r++){const f=a[r][i]/pivot;for(let c=i+1;c<m.cols;c++)a[r][c]-=f*a[i][c];}}return Math.abs(det)<1e-12?0:det; }
-function matrixInverse(m) { if(!isMatrixValue(m)||m.rows!==m.cols) matrixError('求逆要求方阵'); const n=m.rows,a=m.values.map((row,r)=>row.slice().concat(Array.from({length:n},(_,c)=>r===c?1:0))); for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(a[r][i])>Math.abs(a[p][i]))p=r;if(Math.abs(a[p][i])<1e-12)matrixError('矩阵奇异，无法求逆');[a[i],a[p]]=[a[p],a[i]];const q=a[i][i];for(let c=0;c<2*n;c++)a[i][c]/=q;for(let r=0;r<n;r++)if(r!==i){const f=a[r][i];for(let c=0;c<2*n;c++)a[r][c]-=f*a[i][c];}}return {rows:n,cols:n,values:a.map(row=>row.slice(n))}; }
-function matrixPower(m,e) { if(!isMatrixValue(m)||m.rows!==m.cols) matrixError('矩阵幂要求方阵'); if(!Number.isInteger(e)||e<=0) matrixError('矩阵幂指数必须是正整数'); let out={rows:m.rows,cols:m.cols,values:Array.from({length:m.rows},(_,r)=>Array.from({length:m.cols},(_,c)=>r===c?1:0))},base=cloneMatrix(m); while(e>0){if(e%2)out=matrixMultiply(out,base);base=matrixMultiply(base,base);e=Math.floor(e/2);} return out; }
+// Scaled partial pivoting. An absolute cutoff would mark a small multiple of I singular.
+function eliminateMatrix(m, invert) {
+    const n = m.rows, width = invert ? 2*n : n;
+    const a = m.values.map((row,r) => invert ? row.concat(Array.from({length:n}, (_,c) => r === c ? 1 : 0)) : row.slice());
+    const scale = m.values.map(row => Math.max(...row.map(Math.abs)));
+    if (scale.some(s => !Number.isFinite(s))) matrixError('矩阵元素必须是有限数值');
+    let det = 1;
+    for (let i = 0; i < n; i++) {
+        const ratio = r => scale[r] === 0 ? 0 : Math.abs(a[r][i])/scale[r];
+        let p = i;
+        for (let r = i+1; r<n; r++) if (ratio(r) > ratio(p)) p = r;
+        if (!(ratio(p) > n * Number.EPSILON)) {
+            if (invert) matrixError('矩阵奇异，无法求逆');
+            return 0;
+        }
+        if (p !== i) { [a[p],a[i]] = [a[i],a[p]]; [scale[p],scale[i]] = [scale[i],scale[p]]; det = -det; }
+        const pivot = a[i][i];
+        if (invert) for (let c=i; c<width; c++) a[i][c] /= pivot;
+        else det *= pivot;
+        for (let r=invert ? 0 : i+1; r<n; r++) if (r !== i && a[r][i] !== 0) {
+            const f = invert ? a[r][i] : a[r][i]/pivot;
+            for (let c=i+1; c<width; c++) a[r][c] -= f*a[i][c];
+            a[r][i] = 0;
+        }
+    }
+    return invert ? {rows:n, cols:n, values:a.map(row => row.slice(n))} : det;
+}
+function matrixDet(m) {
+    if (!isMatrixValue(m) || m.rows !== m.cols) matrixError('行列式要求方阵');
+    return eliminateMatrix(m, false);
+}
+function matrixInverse(m) {
+    if (!isMatrixValue(m) || m.rows !== m.cols) matrixError('求逆要求方阵');
+    return eliminateMatrix(m, true);
+}
+function matrixPower(m,e) { if(!isMatrixValue(m)||m.rows!==m.cols) matrixError('矩阵幂要求方阵'); if(!Number.isSafeInteger(e)||e<=0) matrixError('矩阵幂指数必须是正整数'); let out={rows:m.rows,cols:m.cols,values:Array.from({length:m.rows},(_,r)=>Array.from({length:m.cols},(_,c)=>r===c?1:0))},base=cloneMatrix(m); while(e>0){if(e%2)out=matrixMultiply(out,base);e=Math.floor(e/2);if(e)base=matrixMultiply(base,base);} return out; }
 function transposeMatrix(m) { if(!isMatrixValue(m)) matrixError('转置要求矩阵'); return {rows:m.cols,cols:m.rows,values:Array.from({length:m.cols},(_,c)=>Array.from({length:m.rows},(_,r)=>m.values[r][c]))}; }
 function tokenizeMatrixExpr(expr) {
     const tokens=[]; let i=0;
@@ -2523,8 +2630,8 @@ function tokenizeMatrixExpr(expr) {
 function parseMatrixExpr(expr) {
     expr=String(expr||'').replace(/\\(?:cdot|times)/g,'*');
     const raw=tokenizeMatrixExpr(expr), t=[];
-    const isEnd=x => /^\d|^[ABCD]$|^Ans$|^T$|^[\)}]$/.test(x);
-    const isStart=x => /^\d|^[ABCD]$|^Ans$|^\($|^(transpose|inv|det|tr)$/.test(x);
+    const isEnd=x => /^[\d.]|^[ABCD]$|^Ans$|^T$|^[\)}]$/.test(x);
+    const isStart=x => /^[\d.]|^[ABCD]$|^Ans$|^\($|^(transpose|inv|det|tr)$/.test(x);
     for(let i=0;i<raw.length;i++){ const prev=raw[i-1], cur=raw[i]; if(prev && ((isEnd(prev)&&isStart(cur)) || (prev===')'&&isStart(cur)))) t.push('*'); t.push(cur); }
     let pos=0; const peek=()=>t[pos], take=()=>t[pos++];
     const applyFunction=(name,v)=>{ if(!isMatrixValue(v)) matrixError(name+'要求矩阵'); if(name==='inv') return matrixInverse(v); if(name==='transpose') return transposeMatrix(v); if(name==='det') return matrixDet(v); if(name==='tr'){if(v.rows!==v.cols)matrixError('求迹要求方阵'); return v.values.reduce((s,row,i)=>s+row[i],0);} };
@@ -2564,7 +2671,9 @@ function parseMatrixExpr(expr) {
     }
     function mul(){ let v=power(); while(peek()==='*'||peek()==='/'){const op=take(),b=power(); if(op==='*')v=matrixMultiply(v,b); else {if(typeof b!=='number')matrixError('不支持除以矩阵'); if(b===0)matrixError('除数不能为零'); v=isMatrixValue(v)?matrixMultiply(v,1/b):v/b;} } return v; }
     function addSub(){ let v=mul(); while(peek()==='+'||peek()==='-'){const op=take(),b=mul(); if(isMatrixValue(v)||isMatrixValue(b))v=matrixAdd(v,b,op==='+'?1:-1); else v=op==='+'?v+b:v-b;} return v; }
-    const result=addSub(); if(pos!==t.length)matrixError('矩阵算式不完整'); return result;
+    const result=addSub(); if(pos!==t.length)matrixError('矩阵算式不完整');
+    if (isMatrixValue(result) ? result.values.some(row => row.some(v => !Number.isFinite(v))) : !Number.isFinite(result)) matrixError('矩阵运算结果超出数值范围');
+    return result;
 }
 function formatMatrixNumber(n) { if(!Number.isFinite(n)) return 'NaN'; const a=Math.abs(n); if((a!==0&&a<1e-6)||a>=1e9) return n.toExponential(8).replace(/\.?(\d*?)0+e/,'$1e'); return parseFloat(n.toFixed(8)).toString(); }
 function formatMatrixTexNumber(n) { return formatMatrixNumber(n); }
@@ -2637,8 +2746,9 @@ function renderMatrixTex(source, cursor) {
 function renderMatrixCalculation() {
     const display=document.getElementById('matrix-calc-display'), answer=document.getElementById('matrix-answer');
     const tex = renderMatrixTex(matrixCalcExpr, matrixCalcCursor);
-    katex.render(matrixCalcExpr ? tex : '\\,',display,{throwOnError:false,trust:true});
-    if(matrixLastAnswer===null){answer.innerText='---';return;}
+    if (matrixCalcExpr) katex.render(tex,display,{throwOnError:false,trust:true});
+    else display.textContent = '';
+    if(matrixLastAnswer===null){answer.textContent='';return;}
     if(isMatrixValue(matrixLastAnswer)){const body=matrixLastAnswer.values.map(row=>row.map(formatMatrixTexNumber).join(' & ')).join(' \\\\ ');katex.render(`\\begin{bmatrix}${body}\\end{bmatrix}`,answer,{throwOnError:false});}
     else katex.render(formatMatrixTexNumber(matrixLastAnswer),answer,{throwOnError:false});
 }
@@ -2724,7 +2834,7 @@ function deleteMatrixLast() {
     matrixLastAnswer=null; renderMatrixCalculation();
 }
 function clearMatrixCalc() { matrixCalcExpr='';matrixCalcCursor=0;matrixLastAnswer=null;renderMatrixCalculation(); }
-function calculateMatrix() { try{const result=parseMatrixExpr(matrixCalcExpr);matrixPreviousAnswer=isMatrixValue(result)?cloneMatrix(result):result;matrixLastAnswer=result;renderMatrixCalculation();}catch(e){matrixLastAnswer=null;document.getElementById('matrix-answer').innerText=e.message||'矩阵计算错误';} }
+function calculateMatrix() { if (!matrixCalcExpr.trim()) { clearMatrixCalc(); return; } try{const result=parseMatrixExpr(matrixCalcExpr);matrixPreviousAnswer=isMatrixValue(result)?cloneMatrix(result):result;matrixLastAnswer=result;renderMatrixCalculation();}catch(e){matrixLastAnswer=null;document.getElementById('matrix-answer').innerText=e.message||'矩阵计算错误';} }
 
 function setFuncTarget(t) {
     state.funcTarget = t;
@@ -2743,6 +2853,7 @@ function setMatrixTarget(target) {
 }
 
 function switchMode(m) {
+    cancelRootSearch();
 
     document.querySelectorAll('.top-nav .nav-btn').forEach(b => b.classList.remove('active'));
     document.getElementById('nav-' + m).classList.add('active');
@@ -2798,74 +2909,129 @@ function switchMode(m) {
 // ─────────────────────────────────────────────────────────
 // 求根、绘图逻辑底层保留 (与前版高度一致)
 // ─────────────────────────────────────────────────────────
-function setRootTarget(t) { state.rootTarget = t; document.getElementById('root-target-f').classList.toggle('active', t==='f'); document.getElementById('root-target-g').classList.toggle('active', t==='g'); }
-function brent(f, a, b, tol = 1e-12) {
-    let fa = f(a), fb = f(b); if (isNaN(fa) || isNaN(fb) || fa * fb > 0) return null;
-    if (Math.abs(fa) < tol) return a; if (Math.abs(fb) < tol) return b;
-    let c = a, fc = fa, d = b - a, e = d; const EPS = 2.22e-16;
-    for (let iter = 0; iter < 120; iter++) {
-        if (fb * fc > 0) { c = a; fc = fa; d = e = b - a; }
-        if (Math.abs(fc) < Math.abs(fb)) { a = b; b = c; c = a; fa = fb; fb = fc; fc = fa; }
-        const tol1 = 2 * EPS * Math.abs(b) + tol * 0.5, xm = (c - b) * 0.5;
-        if (Math.abs(xm) <= tol1 || Math.abs(fb) < tol) return b;
-        if (Math.abs(e) >= tol1 && Math.abs(fa) > Math.abs(fb)) {
-            let s = fb / fa, p, q, r;
-            if (a === c) { p = 2 * xm * s; q = 1 - s; }
-            else { q = fa / fc; r = fb / fc; p = s * (2 * xm * q * (q - r) - (b - a) * (r - 1)); q = (q - 1) * (r - 1) * (s - 1); }
-            if (p > 0) q = -q; else p = -p;
-            if (2 * p < Math.min(3 * xm * q - Math.abs(tol1 * q), Math.abs(e * q))) { e = d; d = p / q; } else { d = xm; e = d; }
-        } else { d = xm; e = d; }
-        a = b; fa = fb; b += Math.abs(d) > tol1 ? d : (xm > 0 ? tol1 : -tol1); fb = f(b);
-        if (isNaN(fb)) return null;
-    } return b;
-}
-function safeFnWrap(rawFn) {
-    return function(x) {
-        try {
-            const v = rawFn(x);
-            if (typeof v === 'number') return (isNaN(v) || !isFinite(v)) ? NaN : v;
-            if (v && typeof v === 'object' && 're' in v) { if (Math.abs(v.im) > 1e-12) return NaN; return v.re; }
-            return NaN;
-        } catch(e) { return NaN; }
+function setRootTarget(t) { cancelRootSearch(); state.rootTarget = t; document.getElementById('root-target-f').classList.toggle('active', t==='f'); document.getElementById('root-target-g').classList.toggle('active', t==='g'); }
+// Keep this generator independent of DOM; the UI yields between batches of samples.
+function* findRealRoots(evaluate, start, end) {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || !(start < end) || !Number.isFinite(end - start)) throw new Error('请输入有效的求根区间');
+    const samples = 2048, roots = [], step = (end-start)/samples;
+    const xTol = (a,b) => 4*Number.EPSILON*Math.max(Math.abs(a),Math.abs(b),Number.MIN_VALUE) + Math.abs(step)*1e-12;
+    const opposite = (a,b) => (a < 0 && b > 0) || (a > 0 && b < 0);
+    const value = x => {
+        try { return realNumber(evaluate(x)); } catch (e) { if (e.code === 'NUMERICAL_LIMIT') throw e; return NaN; }
     };
-}
-function calculateRoots() {
-    const x1 = parseFloat(document.getElementById('rootX1').value), x2 = parseFloat(document.getElementById('rootX2').value);
-    const exp = state.expr[state.rootTarget === 'f' ? 'fx' : 'gx'];
-    const listEl = document.getElementById('root-list'); listEl.innerHTML = '';
-    if (!exp) { listEl.innerText = '函数未定义'; return; }
-    { const synErr = syntaxGate(state.rootTarget === 'f' ? 'fx' : 'gx', true); if (synErr) { listEl.innerText = synErr; return; } }
-    if (x1 >= x2) { listEl.innerText = 'Start 必须小于 End'; return; }
-    try {
-        const scope = getCombinedScope(), compiled = math.compile(getEvalString(exp));
-        const rawFn = v => evalWithLocalX(compiled, scope, v);
-        const fn = safeFnWrap(rawFn);
-        const dFn = x => { const h = 1e-6; const f1 = fn(x + h), f2 = fn(x - h); if(isNaN(f1) || isNaN(f2)) return NaN; return (f1 - f2) / (2 * h); };
-        const STEPS = 8000, h = (x2 - x1) / STEPS, candidates = [];
-        let prevX = x1, prevF = fn(x1), prevDF = dFn(x1);
-        for (let i = 1; i <= STEPS; i++) {
-            const curX = x1 + i * h, curF = fn(curX), curDF = dFn(curX);
-            if (!isNaN(prevF) && !isNaN(curF)) {
-                if (prevF * curF < 0) { const r = brent(fn, prevX, curX); if (r !== null) candidates.push(r); }
-                else if (prevF === 0) candidates.push(prevX);
-            }
-            if (!isNaN(prevDF) && !isNaN(curDF)) {
-                if (prevDF * curDF < 0) { const r = brent(dFn, prevX, curX); if (r !== null && Math.abs(fn(r)) < 1e-6) candidates.push(r); }
-            }
-            prevX = curX; prevF = curF; prevDF = curDF;
+    function* bracket(a, b, fa, fb) {
+        const scale = Math.max(Math.abs(fa),Math.abs(fb)), initial = Math.min(Math.abs(fa),Math.abs(fb));
+        let best = null, residual = Infinity;
+        for (let i = 0; i < 96; i++) {
+            if (b-a <= xTol(a,b)) break;
+            const mid = a + (b-a)/2;
+            if (mid === a || mid === b) break;
+            const y = value(mid); yield;
+            if (!Number.isFinite(y)) return;
+            if (Math.abs(y) < residual) { best = mid; residual = Math.abs(y); }
+            if (y === 0) break;
+            if (opposite(fa,y)) { b = mid; fb = y; } else { a = mid; fa = y; }
         }
-        let finalRoots = candidates.filter(r => !isNaN(r) && r >= x1 - 1e-5 && r <= x2 + 1e-5).map(r => Math.abs(r) < 1e-10 ? 0 : r).filter(r => Math.abs(fn(r)) < 1e-6).sort((a, b) => a - b);
-        const clustered = [];
-        for (let i = 0; i < finalRoots.length; i++) {
-            if (clustered.length === 0) clustered.push(finalRoots[i]);
-            else { const last = clustered[clustered.length - 1]; if (Math.abs(finalRoots[i] - last) > 1e-4) clustered.push(finalRoots[i]); else if (Math.abs(fn(finalRoots[i])) < Math.abs(fn(last))) clustered[clustered.length - 1] = finalRoots[i]; }
+        if (residual === 0) { roots.push(best); return; }
+        if (b-a > xTol(a,b)) return;
+        // A final guarded linear interpolation often recovers an exactly representable zero.
+        const weight = (Math.abs(fa)/scale) / (Math.abs(fa)/scale + Math.abs(fb)/scale);
+        const estimate = a+(b-a)*weight;
+        if (estimate > a && estimate < b) {
+            const error = Math.abs(value(estimate)); yield;
+            if (error < residual) { best = estimate; residual = error; }
         }
-        if (!clustered.length) listEl.innerText = '未发现实根';
-        else clustered.forEach((r, idx) => { const div = document.createElement('div'); div.className = 'root-katex-item'; listEl.appendChild(div); katex.render(`x_{${idx + 1}} = ${parseFloat(r.toFixed(8))}`, div); });
-    } catch(e) { listEl.innerText = xUndefinedErr(e) ? '计算出错: x 未定义' : '计算出错: ' + e.message; }
+        // Residual reduction plus an x-bracket test. The scale-relative bound allows a
+        // non-smooth zero (e.g. cbrt), while rejecting a sign jump or a pole.
+        if (best !== null && (residual === 0 || (residual/scale <= 1e-3 && residual/initial <= 0.125))) roots.push(best);
+    }
+    function* extremum(a, b, sign) {
+        const ratio = (Math.sqrt(5)-1)/2;
+        let p = b-(b-a)*ratio, q = a+(b-a)*ratio;
+        let fp = value(p)*sign, fq = value(q)*sign; yield;
+        for (let i = 0; i < 80 && b-a > xTol(a,b); i++) {
+            if (!Number.isFinite(fp) || !Number.isFinite(fq)) return null;
+            if (fp <= fq) { b=q; q=p; fq=fp; p=b-(b-a)*ratio; fp=value(p)*sign; }
+            else { a=p; p=q; fp=fq; q=a+(b-a)*ratio; fq=value(q)*sign; }
+            yield;
+        }
+        return fp <= fq ? [p,fp*sign] : [q,fq*sign];
+    }
+    let before = null, prev = [start,value(start)], allZero = prev[1] === 0;
+    let hasFinite = Number.isFinite(prev[1]);
+    if (prev[1] === 0) roots.push(start);
+    for (let i = 1; i <= samples; i++) {
+        const x = i === samples ? end : start + (end-start)*(i/samples);
+        if (x <= prev[0]) continue;
+        const y = value(x); yield;
+        if (y !== 0) allZero = false;
+        if (Number.isFinite(y)) hasFinite = true;
+        if (y === 0) roots.push(x);
+        else if (opposite(prev[1],y) && Number.isFinite(prev[1]) && Number.isFinite(y)) yield* bracket(prev[0], x, prev[1], y);
+        if (before && Number.isFinite(before[1]) && Number.isFinite(prev[1]) && Number.isFinite(y) &&
+            prev[1] !== 0 && before[1] !== 0 && y !== 0 &&
+            !opposite(before[1],prev[1]) && !opposite(prev[1],y) &&
+            ((Math.abs(prev[1]) < Math.abs(before[1]) && Math.abs(prev[1]) <= Math.abs(y)) ||
+             (Math.abs(prev[1]) <= Math.abs(before[1]) && Math.abs(prev[1]) < Math.abs(y)))) {
+            const ext = yield* extremum(before[0],x,Math.sign(prev[1]));
+            if (ext && Number.isFinite(ext[1])) {
+                const [r,fr] = ext;
+                if (opposite(before[1],fr)) {
+                    yield* bracket(before[0],r,before[1],fr);
+                    yield* bracket(r,x,fr,y);
+                } else if (Math.abs(fr) <= 64*Number.EPSILON*Math.min(Math.abs(before[1]),Math.abs(y))) roots.push(r);
+            }
+        }
+        before = prev; prev = [x,y];
+    }
+    roots.sort((a,b) => a-b);
+    return { allZero, hasFinite, roots: roots.filter((r,i) => i === 0 || r-roots[i-1] > 4*xTol(r,roots[i-1])) };
 }
 
-// U1: integral-equation root mode removed from the UI; restore guide: docs/INTEQ-RESTORE.md
+let rootRun = 0;
+function cancelRootSearch() {
+    rootRun++;
+    const list = document.getElementById('root-list');
+    if (list.textContent === '求根中…') list.textContent = '';
+}
+for (const id of ['rootX1', 'rootX2']) document.getElementById(id).addEventListener('input', cancelRootSearch);
+async function calculateRoots() {
+    const run = ++rootRun;
+    const x1 = document.getElementById('rootX1').valueAsNumber, x2 = document.getElementById('rootX2').valueAsNumber;
+    const key = state.rootTarget === 'f' ? 'fx' : 'gx', exp = state.expr[key];
+    const listEl = document.getElementById('root-list'); listEl.textContent = '';
+    if (!exp) { listEl.innerText = '函数未定义'; return; }
+    const synErr = syntaxGate(key, true); if (synErr) { listEl.innerText = synErr; return; }
+    if (!Number.isFinite(x1) || !Number.isFinite(x2) || !Number.isFinite(x2-x1)) { listEl.innerText = '请输入有效的求根区间'; return; }
+    if (x1 >= x2) { listEl.innerText = 'Start 必须小于 End'; return; }
+    listEl.innerText = '求根中…';
+    // Paint progress, then give the UI frequent opportunities to handle touch or tab changes.
+    const pause = () => new Promise(resolve => setTimeout(resolve, 0));
+    await pause();
+    try {
+        const evalAt = localEvaluator(math.compile(getEvalString(exp)), getCombinedScope());
+        const work = { remaining: 240000, deadline: performance.now() + 5000 };
+        const search = findRealRoots(x => withNumericalWork(() => { countNumericalSample(); return evalAt(x); }, work), x1, x2);
+        let result;
+        do {
+            if (run !== rootRun) return;
+            const until = performance.now() + 9;
+            do { result = search.next(); } while (!result.done && performance.now() < until);
+            if (!result.done) await pause();
+        } while (!result.done);
+        if (run !== rootRun) return;
+        const { allZero, hasFinite, roots } = result.value;
+        listEl.textContent = '';
+        if (!hasFinite) listEl.innerText = '区间内未采到有限实数值';
+        else if (allZero) listEl.innerText = '区间采样值均为零，无法列出离散实根';
+        else if (!roots.length) listEl.innerText = '未发现实根';
+        else roots.forEach((r, idx) => {
+            const div = document.createElement('div'); div.className = 'root-katex-item'; listEl.appendChild(div);
+            const tex = math.format(r, { precision: 15 }).replace(/e([+-]?\d+)$/, (_, e) => `\\times 10^{${Number(e)}}`);
+            katex.render(`x_{${idx+1}} = ${tex}`, div);
+        });
+    } catch (e) { if (run === rootRun) listEl.innerText = xUndefinedErr(e) ? '计算出错: x 未定义' : '计算出错: ' + e.message; }
+}
 
 function toggleTrace() { isTraceMode = !isTraceMode; const btn = document.getElementById('btn-trace'); if (isTraceMode) { btn.classList.add('active'); btn.innerText = '关闭追踪'; } else { btn.classList.remove('active'); btn.innerText = '开启追踪'; drawGraph(); } }
 function initCanvas() { const wrap=document.getElementById('canvas-wrap'), dpr=window.devicePixelRatio||1; canvas.width=wrap.clientWidth*dpr; canvas.height=wrap.clientHeight*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); }
@@ -3024,14 +3190,15 @@ function bindConstCell(b) {
 }
         // U1: long-press bubbles (LongPressBubble, inlined above). Tap -> short input; hold 450ms, slide onto an option, release -> option input
         const LP_ITEMS = {
-          'key-sqrt': [{ label: '\u221b', input: 'cbrt(' }, { label: '<sup>n</sup>\u221a', input: 'nroot(' }],
+          'key-int':  [{ label: 'd/d<span class="mv">x</span>', input: 'deriv(' }],
+          'key-sqrt': [{ label: '<sup>3</sup>\u221a', input: 'cbrt(' }, { label: '<sup class="mv">n</sup>\u221a', input: 'nroot(' }],
           'key-sq':   [{ label: 'x<sup>3</sup>', input: '^{3}' }, { label: 'x<sup>y</sup>', input: '^{}' }],
           'key-ln':   [{ label: 'lg', input: 'lg(' }, { label: 'log<sub>x</sub>(y)', input: 'log_(' }],
           'key-sin':  [{ label: 'sin<sup>\u22121</sup>', input: 'asin(' }],
           'key-cos':  [{ label: 'cos<sup>\u22121</sup>', input: 'acos(' }],
           'key-tan':  [{ label: 'tan<sup>\u22121</sup>', input: 'atan(' }],
         };
-        const LP_SHORT = { 'key-sqrt': 'sqrt(', 'key-sq': '^{2}', 'key-ln': 'log(', 'key-sin': 'sin(', 'key-cos': 'cos(', 'key-tan': 'tan(' };
+        const LP_SHORT = { 'key-int': 'int(', 'key-sqrt': 'sqrt(', 'key-sq': '^{2}', 'key-ln': 'log(', 'key-sin': 'sin(', 'key-cos': 'cos(', 'key-tan': 'tan(' };
         // '^{3}' is not an EditorCore input (only '^{}' / '^{2}'): build pow node, type 3 in the exponent, step out
         function lpInsert(v) {
             if (v === '^{3}') { append('^{}'); append('3'); moveCursor(1); return; }
