@@ -8,4 +8,4 @@
 
 结果栏最多显示 10 位有效数字。绘图、求根和数值微积分使用双精度。
 
-[完整说明](README.md) · [在线版（main）](https://zyy0106.github.io/Calculator/) · [Android 发布版](https://github.com/zyy0106/Calculator/releases) · [MIT](LICENSE)
+[按键教程](README.md#按键教程) · [完整说明](README.md) · [在线版（main）](https://zyy0106.github.io/Calculator/) · [Android 发布版](https://github.com/zyy0106/Calculator/releases) · [MIT](LICENSE)
