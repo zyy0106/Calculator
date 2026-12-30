@@ -183,14 +183,11 @@
         .const-cell.show-val .c-sym, .const-cell.show-val .c-name { display: none; }
         .const-cell.show-val .c-val { display: block; }
 
-        /* U1: rows 2-3 (6 cols) and digit rows (5 cols) are square cells; row 4 (5 cols) takes the 6-col cell height via cqw */
         .keyboard { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; container-type: inline-size; width: 100%; align-self: center; } /* max-width set by fitKeyboard() on short screens */
         .kb-row-6, .kb-row-5 { flex: 0 0 auto; display: grid; gap: 6px; }
         .kb-row-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
         .kb-row-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         .kb-row-6 > *, .kb-row-5 > * { min-width: 0; min-height: 0; aspect-ratio: 1 / 1; height: auto; padding: 0; overflow: hidden; }
-        /* --cell6 = 6-col cell side, written by syncKbCell(); cqw is only the first-paint fallback */
-        .kb-row-5.kb-row-fn > * { aspect-ratio: auto; height: var(--cell6, calc((100cqw - 30px) / 6)); }
         #keyboard-area.kb-compact button { font-size: calc(var(--cell6, 46px) * 0.42); }
         #keyboard-area button { font-weight: 400; transition: transform 0.1s, background-color 0.1s; } /* no size transitions: fitKeyboard() measures synchronously */
         #keyboard-area sup, #keyboard-area sub, .lpb sup, .lpb sub { font-size: 0.65em; line-height: 0; }
@@ -728,14 +725,15 @@
         </button>
         <button class="key-long" id="key-sqrt">√</button>
         <button class="key-long" id="key-sq"><span class="mv">x</span><sup>2</sup></button>
-        <button class="key-long" id="key-ln">ln</button>
+        <button id="key-pow" onclick="append('^{}')"><span class="mv">x</span><sup class="mv">y</sup></button>
         <button onclick="append('(')">(</button>
         <button onclick="append(')')">)</button>
             </div>
-            <div class="kb-row-5 kb-row-fn">
+            <div class="kb-row-6">
         <button class="key-long" id="key-sin">sin</button>
         <button class="key-long" id="key-cos">cos</button>
         <button class="key-long" id="key-tan">tan</button>
+        <button class="key-long" id="key-ln">ln</button>
         <button onclick="append('pi')"><span class="mv">π</span></button>
         <button class="key-long" id="key-e">e</button>
             </div>
@@ -2141,7 +2139,55 @@ function selectVar(k) {
     currentExpression = EditorCore.serialize('var_' + k); cursorPos = currentExpression.length;
     updateVarsPanel(); renderLatex();
     if (k === 'x' && varExprs.x === '') resVal.innerText = 'x 未定义';
-    else resVal.innerText = '= ' + parseFloat(varVals[k].toFixed(8)).toString();
+    else resVal.innerText = '= ' + math.format(varVals[k], { precision:10 });
+}
+
+// Keep decimal values across '=' presses. Iterative solvers still use Number.
+const decimalMemory = new Map();
+let decimalMath;
+function evaluateScalar(ser) {
+    const scope = getCombinedScope();
+    const definitions = new Map();
+    function collect(expr) {
+        if (/\b(?:int|deriv)\(/.test(expr)) return false;
+        for (const [, name] of expr.matchAll(/\b([fg])\(/g)) {
+            if (definitions.has(name)) continue;
+            if (!scope.has(name)) return false;
+            const body = getEvalString(state.expr[name + 'x']);
+            definitions.set(name, body);
+            if (!collect(body)) return false;
+        }
+        return true;
+    }
+    if (collect(ser)) {
+        try {
+            // Parse literals and constants at full precision before any operations.
+            if (!decimalMath) {
+                decimalMath = math.create({ number: 'BigNumber', precision: 128 });
+                decimalMath.import({ lg: decimalMath.log10 });
+            }
+            const local = new Map();
+            for (const [name, value] of scope) {
+                if (typeof value !== 'number') continue;
+                const saved = decimalMemory.get(name);
+                local.set(name, saved && saved.toNumber() === value
+                    ? saved : decimalMath.bignumber(String(value)));
+            }
+            for (const [name, body] of definitions) {
+                decimalMath.evaluate(name + '(x) = ' + body, local);
+            }
+            const result = decimalMath.evaluate(ser, local);
+            if (decimalMath.isBigNumber(result)) return result;
+        } catch (error) {
+            // Unsupported operations use the standard engine and its error handling.
+        }
+    }
+    return math.compile(ser).evaluate(scope);
+}
+
+function rememberScalar(name, result) {
+    if (math.isBigNumber(result)) decimalMemory.set(name, result);
+    else decimalMemory.delete(name);
 }
 
 function getCombinedScope() {
@@ -2307,7 +2353,7 @@ function clearAll() {
     if (state.mode === 'main') resVal.innerText = '0';
     if (state.mode === 'vars') {
         if (activeVar === 'x' && varExprs.x === '') resVal.innerText = 'x 未定义';
-        else resVal.innerText = '= ' + parseFloat(varVals[activeVar].toFixed(8));
+        else resVal.innerText = '= ' + math.format(varVals[activeVar], { precision:10 });
     }
     if (state.mode === 'funcs') resVal.innerText = '编辑中...';
 }
@@ -2360,11 +2406,13 @@ function calculate() {
     if (ser.trim() === '') { resVal.innerText = '0'; return; }
     { const synErr = syntaxGate(key, true); if (synErr) { resVal.innerText = synErr; return; } }
     try {
-        const res = withNumericalWork(() => math.compile(ser).evaluate(getCombinedScope()));
-        const num = typeof res === 'number' ? res : parseFloat(math.format(res));
+        const res = withNumericalWork(() => evaluateScalar(ser));
+        const num = math.isBigNumber(res) ? res.toNumber() : typeof res === 'number' ? res : parseFloat(math.format(res));
         if (!isFinite(num)) { resVal.innerText = '数学错误'; return; }
+        rememberScalar('Ans', res);
         lastAnswerVal = num; lastAnswerStr = math.format(res, { precision:10 });
         if (state.mode === 'vars') {
+            rememberScalar(activeVar, res);
             varVals[activeVar] = num; varExprs[activeVar] = ser;
             updateVarsPanel();
         }
@@ -2972,7 +3020,7 @@ function switchMode(m) {
         if (isMain) resVal.innerText = '= ' + lastAnswerStr;
         else if (isVars) {
             if (activeVar === 'x' && varExprs.x === '') resVal.innerText = 'x 未定义';
-            else resVal.innerText = '= ' + parseFloat(varVals[activeVar].toFixed(8));
+            else resVal.innerText = '= ' + math.format(varVals[activeVar], { precision:10 });
             updateVarsPanel();
         }
         else if (isFuncs) resVal.innerText = '编辑中...';
@@ -3499,7 +3547,7 @@ function bindConstCell(b) {
         const LP_ITEMS = {
           'key-int':  [{ label: 'd/d<span class="mv">x</span>', input: 'deriv(' }],
           'key-sqrt': [{ label: '<sup>3</sup>\u221a', input: 'cbrt(' }, { label: '<sup class="mv">n</sup>\u221a', input: 'nroot(' }],
-          'key-sq':   [{ label: 'x<sup>3</sup>', input: '^{3}' }, { label: 'x<sup>y</sup>', input: '^{}' }],
+          'key-sq':   [{ label: 'x<sup>3</sup>', input: '^{3}' }],
           'key-ln':   [{ label: 'lg', input: 'lg(' }, { label: 'log<sub>x</sub>(y)', input: 'log_(' }],
           'key-sin':  [{ label: 'sin<sup>\u22121</sup>', input: 'asin(' }, { label: 'sinh', input: 'sinh(' }, { label: 'sinh<sup>\u22121</sup>', input: 'asinh(' }],
           'key-cos':  [{ label: 'cos<sup>\u22121</sup>', input: 'acos(' }, { label: 'cosh', input: 'cosh(' }, { label: 'cosh<sup>\u22121</sup>', input: 'acosh(' }],
@@ -3519,7 +3567,7 @@ function bindConstCell(b) {
             if (b) LongPressBubble.bind(b, { items: items, shortInput: LP_SHORT[id], onShort: lpInsert, onPick: lpInsert, longMs: 450, movePx: 8 });
         });
         // U1: square keys give the keyboard a fixed height (~1.3 x width). If the page would overflow vertically,
-        // narrow the keyboard (centered) instead of stretching keys: every cell stays square, row 4 stays 5 x the 6-col side.
+        // narrow the keyboard (centered) instead of stretching keys: every cell stays square.
         function syncKbCell(kb) {
             const w = kb.getBoundingClientRect().width;
             if (w > 0) kb.style.setProperty('--cell6', ((w - 30) / 6).toFixed(3) + 'px');

@@ -22,7 +22,7 @@ const chk = (ok, info) => ({ ok: !!ok, info });
 const num = s => { const m = /=\s*(-?[0-9.]+(?:e[+-]?\d+)?)/i.exec(s || ''); return m ? parseFloat(m[1]) : NaN; };
 const near = (a, b, t = 1e-8) => Number.isFinite(a) && Math.abs(a - b) <= t * Math.max(1, Math.abs(b));
 const EXP = {
-  r2: 'x,f(x),g(x),∫,←,→', r3: ',√,x2,ln,(,)', r4: 'sin,cos,tan,π,e',
+  r2: 'x,f(x),g(x),∫,←,→', r3: ',√,x2,xy,(,)', r4: 'sin,cos,tan,ln,π,e',
   r5: '7,8,9,DEL,AC', r6: '4,5,6,×,÷', r7: '1,2,3,+,-', r8: '0,.,×10n,Ans,=' };
 
 async function newPage(browser, w, h, errs) {
@@ -71,8 +71,8 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
           ids: rows.slice(1, 3).map(d => [...d.children].map(b => b.id).join(',')),
           var1: [...document.querySelectorAll('#var-btns-row > button')].map(b => b.innerText).join(',') }; }, tab);
       await T('K', tab + ' 7 rows text', () => chk(k.rows.join('|') === Object.values(EXP).join('|'), k.rows));
-      await T('K', tab + ' cols 6,6,5,5,5,5,5', () => chk(k.cols.join() === '6,6,5,5,5,5,5', k.cols));
-      await T('K', tab + ' row3[0] is frac, long-press ids', () => chk(k.frac === "append('frac(')" && k.ids[0] === ',key-sqrt,key-sq,key-ln,,' && k.ids[1] === 'key-sin,key-cos,key-tan,,key-e', k));
+      await T('K', tab + ' cols 6,6,6,5,5,5,5', () => chk(k.cols.join() === '6,6,6,5,5,5,5', k.cols));
+      await T('K', tab + ' row3[0] is frac, long-press ids', () => chk(k.frac === "append('frac(')" && k.ids[0] === ',key-sqrt,key-sq,key-pow,,' && k.ids[1] === 'key-sin,key-cos,key-tan,key-ln,,key-e', k));
       await T('K', tab + ' row1 a b c y z 物理常数', () => chk(k.var1 === 'a,b,c,y,z,物理常数', k.var1));
     }
     await T('K', 'old elements gone', async () => { const g = await p.evaluate(() => ({
@@ -81,14 +81,13 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
       lg: document.querySelectorAll('#keyboard-area button[onclick="append(\'log10(\')"]').length,
       dl: document.querySelectorAll('[data-long]').length, pop: document.querySelectorAll('.key-pop,.kp-item').length,
       alt: document.querySelectorAll('.show-alt').length + (document.documentElement.outerHTML.includes('show-alt') ? 1 : 0) }));
-      return chk(!g.pair && !g.logb && !g.pow && !g.lg && !g.dl && !g.pop && !g.alt, g); });
+      return chk(!g.pair && !g.logb && g.pow === 1 && !g.lg && !g.dl && !g.pop && !g.alt, g); });
 
     // ---- L: long-press bubbles (9 options + hover switch), 6 short taps, blank release, move cancel ----
     const LP = [
       ['√ -> ∛ cbrt(27)=3', 'key-sqrt', 0, [], ['2', '7'], 'cbrt((27))', 3, 2],
       ['√ -> ⁿ√ nthRoot(32,5)=2', 'key-sqrt', 1, [], ['3', '2', 'R', '5'], 'nthRoot((32),(5))', 2, 2],
-      ['x² -> x³ 2^3=8', 'key-sq', 0, ['2'], [], null, 8, 2],
-      ['x² -> xʸ 2^5=32', 'key-sq', 1, ['2'], ['5'], null, 32, 2],
+      ['x² -> x³ 2^3=8', 'key-sq', 0, ['2'], [], null, 8, 1],
       ['ln -> lg lg(100)=2', 'key-ln', 0, [], ['1', '0', '0'], 'log10(100)', 2, 2],
       ['ln -> log_x(y) log(8,2)=3', 'key-ln', 1, [], ['8', 'R', '2'], 'log((8),(2))', 3, 2],
       ['sin -> asin(1)', 'key-sin', 0, [], ['1'], 'asin(1)', Math.asin(1), 3],
@@ -101,7 +100,7 @@ const geomOk = (r, n) => r.b.items.length === n && r.b.items.every(i => Math.abs
     await T('L', 'long √ hover ∛ then ⁿ√, release on ⁿ√', async () => {
       await prep(p, []); const r = await longPress(p, 'key-sqrt', 1, 0); await feed(p, ['8', 'R', '3']); const s = await st(p);
       return chk(r.gone && s.ser === 'nthRoot((8),(3))' && near(num(s.res), 2), s); });
-    const SH = [['√ sqrt(16)=4', 'key-sqrt', [], ['1', '6'], 4], ['x² 3²=9', 'key-sq', ['3'], [], 9], ['ln log(e)=1', 'key-ln', [], ['E'], 1],
+    const SH = [['√ sqrt(16)=4', 'key-sqrt', [], ['1', '6'], 4], ['x² 3²=9', 'key-sq', ['3'], [], 9], ['xʸ 2^5=32', 'key-pow', ['2'], ['5'], 32], ['ln log(e)=1', 'key-ln', [], ['E'], 1],
       ['sin(0)=0', 'key-sin', [], ['0'], 0], ['cos(0)=1', 'key-cos', [], ['0'], 1], ['tan(0)=0', 'key-tan', [], ['0'], 0]];
     for (const [name, id, pre, post, val] of SH) await T('L', 'short ' + name, async () => {
       await prep(p, pre); await tap(p, id); const noB = (await bubble(p)) === null;
@@ -249,14 +248,14 @@ await T('L', 'matrix display empty on entry, empty EXE and after AC', async () =
       if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
       if (!c) throw new Error('no visible ' + sel); await q.mouse.click(c.x, c.y); await q.waitForTimeout(15); };
     const KB = '#keyboard-area ';
-    // tokens: R/L cursor, = calculate, AC, POW = long-press x² -> xʸ, SQRT/SIN = short tap √/sin, others: the button with append(token)
+    // tokens: R/L cursor, = calculate, AC, POW = tap xʸ, SQRT/SIN = short tap √/sin, others: the button with append(token)
     async function keys(q, seq) {
       for (const k of seq) {
         if (k === 'R') await clickSel(q, KB + 'button[onclick="moveCursor(1)"]');
         else if (k === 'L') await clickSel(q, KB + 'button[onclick="moveCursor(-1)"]');
         else if (k === '=') await clickSel(q, KB + 'button[onclick="calculate()"]');
         else if (k === 'AC') await clickSel(q, KB + 'button[onclick="clearAll()"]');
-        else if (k === 'POW') await longPress(q, 'key-sq', 1);
+        else if (k === 'POW') await tap(q, 'key-pow');
         else if (k === 'SQRT') await tap(q, 'key-sqrt');
         else if (k === 'int(') await tap(q, 'key-int');
         else if (k === 'SIN') await tap(q, 'key-sin');

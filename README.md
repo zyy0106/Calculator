@@ -1,116 +1,72 @@
 # Calculator
 
-![License](https://img.shields.io/badge/license-MIT-blue.svg)
+离线科学计算器，支持高精度实数计算、函数绘图、求根、统计和矩阵运算。下载源码后，直接打开 [www/index.html](www/index.html) 即可使用，无需安装依赖。
 
-## 📥 直接下载 APK / Direct APK Download
+[简版介绍](README.short.md) · [在线体验](https://zyy0106.github.io/Calculator/) · [下载 Android APK](https://github.com/zyy0106/Calculator/releases/latest/download/Calculator-debug.apk) · [精度测试](docs/limits.md)
 
-[![Download APK](https://img.shields.io/badge/Download-APK-blue)](https://github.com/zyy0106/Calculator/releases/latest/download/Calculator-debug.apk)
+在线版来自 `main`，APK 来自最新的 GitHub Release。体验当前分支的全部功能，请使用本分支源码。
 
-✅ **可直接在 Android 系统上使用 / Works directly on Android** — 无需构建，下载后允许“安装未知来源应用”即可安装 / no build required; allow “install from unknown sources” and install.
+## 功能与操作
 
-⬇️ [Calculator-debug.apk](https://github.com/zyy0106/Calculator/releases/latest/download/Calculator-debug.apk)
-
-**Calculator** 是一个**离线可用、开箱即用**的科学计算器 Web 应用：支持变量存储、函数编辑、定积分与导数、双函数绘图、实根求解以及线性/对数回归拟合。网页端纯静态、无任何 CDN 依赖，并可通过 Capacitor 打包成 Android APK。
-
-**Calculator** is an offline-first, out-of-the-box scientific calculator web app with variables, f(x)/g(x) editing, definite integrals and derivatives, dual-function graphing, root finding, and linear/log regression fitting. The web app is fully static with no CDN dependencies and can be packaged as an Android APK via Capacitor.
-
-> 在线体验 / Live demo: [https://zyy0106.github.io/Calculator/](https://zyy0106.github.io/Calculator/)
-
-## 功能特性 / Features
-
-| 中文 | English |
+| 功能 | 使用方法 |
 | --- | --- |
-| 四则运算、幂与科学计数法、根式、分数、三角函数、lg/ln、π、e、Ans 记忆 | Arithmetic, powers and scientific notation, roots, fractions, trigonometry, lg/ln, π, e, Ans memory |
-| 变量 a / b / c / x / y / z 保存与调用 | Store and recall variables a / b / c / x / y / z |
-| 编辑 f(x)、g(x)，供绘图与求根使用 | Edit f(x) and g(x) for graphing and root finding |
-| 定积分（Simpson 数值积分）、导数（符号求导，自动数值兜底） | Definite integrals (Simpson's rule) and derivatives (symbolic with numeric fallback) |
-| 双函数绘图：缩放、平移、逐点追踪 | Plot two functions with zoom, pan, and point tracing |
-| 自动扫描区间并用 Brent 法求实根 | Automatic interval scanning with Brent's method for real roots |
-| 线性回归与 Log₁₀ 对数回归，显示斜率、截距与 r | Linear and Log₁₀ regression with slope, intercept, and r |
-| 数学模板槽位输入、KaTeX 实时渲染、物理键盘支持 | Math template slot input, live KaTeX rendering, physical keyboard support |
-| 全离线，断网可用 | Fully offline, works without a network |
+| 科学计算 | 输入分数、根式、幂、科学计数法、三角函数、双曲函数、指数和对数。可插入 π、e 和物理常数。 |
+| 公式编辑 | 输入时实时排版，点击公式移动光标。语法提示可帮助定位空槽、括号和运算符错误。 |
+| 变量与函数 | 保存 a、b、c、x、y、z，用 Ans 引用上次结果。编辑 f(x) 和 g(x) 后可代入、绘图或求根。 |
+| 微积分与求根 | 点按 ∫ 输入定积分，长按选择导数。指定搜索区间可求函数的实根。 |
+| 绘图 | 两条曲线可同时显示，支持缩放、平移和追踪。点击追踪旁的坐标按钮切换直角坐标与极坐标。 |
+| 统计 | 输入数据和频数，查看均值、标准差等统计量。支持线性拟合和对 x、y 同取常用对数后的线性拟合。 |
+| 矩阵 | 编辑 A、B、C、D，计算加减、乘法、正整数次幂、转置、逆矩阵、行列式和迹。 |
 
-## 快速开始 / Quick Start
+### 六列功能键
 
-### 浏览器中使用 / Use in browser
+| 第一列 | 第二列 | 第三列 | 第四列 | 第五列 | 第六列 |
+| --- | --- | --- | --- | --- | --- |
+| x | f(x) | g(x) | ∫ | ← | → |
+| 分数 | √ | x² | xʸ | ( | ) |
+| sin | cos | tan | ln | π | e |
 
-直接打开 `www/index.html`，或用任意静态服务器 / Open `www/index.html` directly, or serve it with any static server:
+点按 **xʸ** 可直接输入任意指数。长按 **x²** 可选 x³，长按 **ln** 可选 lg 或自定义底数的对数。长按三角函数键可选反三角函数、双曲函数及反双曲函数。数字区保留五列。
 
-```bash
-# Node
-npx serve www
+### 两个示例
 
-# 或 Python / or Python
-python -m http.server 8000 --directory www
-```
+- **观察极限**　将 x 设为 `10^(-9)`，计算 `(2*(1+x)^(1/x)+e*(x-2))/x^2`，显示约 2.49175834。极限为 11e/12，但直接代入 0 会出现除零。
+- **绘制玫瑰线**　将 f(x) 设为 `cos(3*x)`，切换到极坐标。此时 x 表示角度 θ，单位为弧度，范围从 0 到 2π，函数值表示半径 r。
 
-### Android 安装 / Install on Android
+### 计算精度
 
-前往 [Releases](https://github.com/zyy0106/Calculator/releases) 下载 `Calculator-debug.apk` 并安装（Android 需要允许安装未知来源应用）。
+支持高精度的实数表达式使用 128 位十进制有效数字，结果栏显示最多 10 位有效数字。变量和 Ans 保留高精度结果。绘图、求根、数值积分和微分使用双精度。遇到不支持高精度的运算时，计算器会尝试用标准引擎求值。
 
-Download `Calculator-debug.apk` from [Releases](https://github.com/zyy0106/Calculator/releases) and install it (allow installing from unknown sources on Android).
+[不定式测试集](output/limits.json) 包含 1,025 个算式，每式检查 7 个点。运行 `node tools/limits.test.js` 可复核全部 7,175 个点值。详见[测试方法和误差定义](docs/limits.md)。
 
-## 从源码构建 APK / Build APK from source
+## English
 
-环境要求 / Requirements: Node.js 18+, JDK 17, Android SDK (compileSdk 34)。
+Calculator is an offline scientific calculator. Open [www/index.html](www/index.html) from a local checkout to use this branch. The live demo follows `main`, and the APK link points to the latest release.
 
-```bash
+- Enter fractions, powers, roots, logarithms, trigonometric and hyperbolic functions. Tap **xʸ** for a power or hold **x²** for a cube.
+- Store six variables, reuse Ans, and define f(x) and g(x). Plot both functions in Cartesian or polar coordinates, trace points, find real roots, and evaluate definite integrals and derivatives.
+- Compute descriptive statistics, fit linear or log-log models, and work with four matrices.
+- Supported real expressions use 128 significant decimal digits internally and display up to 10. Plotting, root finding and numerical calculus use double precision.
+
+## 本地构建 / Build
+
+网页所需的 math.js、KaTeX 和字体已包含在 `www/`。如需本地服务器，可运行 `python -m http.server 8000 --directory www`。
+
+Android 构建需要 Node.js 18+、JDK 17 和 Android SDK 34。安装依赖后，Windows 用户可运行 `.\build_apk.ps1`。其他平台可按以下步骤构建。
+
+```sh
 npm ci
 npx cap sync android
 cd android
 ./gradlew assembleDebug
 ```
 
-APK 输出位置 / Output: `android/app/build/outputs/apk/debug/app-debug.apk`。
+APK 输出到 `android/app/build/outputs/apk/debug/app-debug.apk`。Windows 脚本还会将它复制到项目根目录的 `Calculator-debug.apk`。
 
-Windows 下一键脚本 / One-click script on Windows:
+## 贡献与许可 / Contributing and license
 
-```powershell
-.\build_apk.ps1
-```
+欢迎提交 Issue 和 Pull Request。请在 `www/index.html` 中修改界面与计算逻辑，并说明受影响的功能和验证方法。
 
-输出 / Output: `Calculator-debug.apk`
+[MIT License](LICENSE) · [第三方许可 / Third-party notices](THIRD_PARTY_NOTICES.md) · [zyy0106](https://github.com/zyy0106)
 
-## 项目结构 / Project Structure
-
-```text
-calculator/
-├── www/                 # 网页应用源码（唯一业务代码）/ web app source (only business code)
-│   ├── index.html       # 全部界面与计算逻辑 / UI and calculation logic
-│   ├── math.min.js      # mathjs 运行时（vendored）/ mathjs runtime (vendored)
-│   ├── katex.min.js     # KaTeX 运行时（vendored）/ KaTeX runtime (vendored)
-│   └── fonts/           # KaTeX 字体 / KaTeX fonts
-├── android/             # Capacitor 生成的 Android 工程 / Capacitor Android project
-├── docs/                # 文档 / documentation
-├── .github/workflows/   # Pages 部署与 APK 构建 / Pages deployment and APK build
-├── capacitor.config.json
-├── package.json
-└── build_apk.ps1        # Windows 一键构建脚本 / Windows build script
-```
-
-## 技术栈 / Tech Stack
-
-- [mathjs](https://mathjs.org/) 11.x：计算引擎 / calculation engine
-- [KaTeX](https://katex.org/) 0.16.x：公式渲染 / formula rendering
-- [Capacitor](https://capacitorjs.com/) 6.x：Android 打包 / Android packaging
-- 原生 HTML / CSS / JavaScript，无框架依赖 / vanilla HTML / CSS / JavaScript, no framework
-
-## 贡献者 / Contributors
-
-- [zyy0106](https://github.com/zyy0106)
-
-## 参与贡献 / Contributing
-
-欢迎提交 Issue 和 Pull Request。请保持 `www/index.html` 为单文件结构，并在提交前说明改动影响的功能。
-
-Issues and pull requests are welcome. Keep `www/index.html` as a single-file structure and describe the affected features before submitting.
-
-## 许可证 / License
-
-MIT License，详见 / see [LICENSE](LICENSE)。第三方库许可证见 / third-party licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-## 免责声明 / Disclaimer
-
-本项目仅用于学习与个人使用，不对其计算结果作任何保证。
-
-This project is for learning and personal use only. It provides no warranty for calculation results.
+本项目供学习和个人使用，计算结果不提供保证。No warranty is provided for calculation results.
